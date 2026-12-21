@@ -547,7 +547,7 @@
   // ner på startsidan. Loggningen sker hela tiden oavsett vad detta är satt till.
   const EXPORT_ENABLED = false;
   const LOG_STABILITY = true; // skriver i konsolen hur stabiliteten ändrats efter varje svar
-  const APP_VERSION = '1.0-fi'; // skrivs i exporten, så att data från olika versioner kan skiljas åt
+  const APP_VERSION = '1.1-fi'; // skrivs i exporten, så att data från olika versioner kan skiljas åt
   const DELAY_CORRECT = 1000;
   const DELAY_OTHER = 2000;
   const DELAY_RECALL = 1000;
@@ -776,16 +776,23 @@
     return seenToday(entry, now) ? weight * SEEN_TODAY_FACTOR : weight;
   }
 
-  // Viktat slumpurval utan återläggning (Efraimidis–Spirakis), i blandad ordning
+  // Viktat slumpurval utan återläggning (Efraimidis–Spirakis), i blandad ordning.
+  // Högst ett kort per verb (grundform eller böjning) i samma förhör, så att en
+  // fråga inte avslöjar svaret på en annan. Räcker orden inte till fylls det på.
   function pickForSession(words, count) {
     const now = Date.now();
-    return shuffle(
-      words
-        .map(word => ({ word, key: Math.random() ** (1 / weightOf(word, now)) }))
-        .sort((a, b) => b.key - a.key)
-        .slice(0, count)
-        .map(item => item.word)
-    );
+    const ranked = words
+      .map(word => ({ word, key: Math.random() ** (1 / weightOf(word, now)) }))
+      .sort((a, b) => b.key - a.key)
+      .map(item => item.word);
+
+    const used = new Set();
+    const first = [], rest = [];
+    for (const card of ranked) {
+      (used.has(baseIdOf(card)) ? rest : first).push(card);
+      used.add(baseIdOf(card));
+    }
+    return shuffle([...first, ...rest].slice(0, count));
   }
 
   // ---------- Tillstånd och hjälpfunktioner ----------
@@ -860,6 +867,80 @@
   }
 
   const vocabulary = await loadVocabulary();
+
+  // ---------- Verbens böjningsformer ----------
+  // En glosa med `forms` (finska) och `swedish.forms` får ett eget kort per form,
+  // med egna framsteg under id:t "glosans id:formens namn", till exempel
+  // "att-vara:past3sg". En form som saknas på något av språken hoppas över.
+  //
+  // Synonymer: en form kan vara en lista, huvudsvaret först, till exempel
+  // past3sg: ['alkoi', 'aloitti']. Finns en synonym i finnish.synonyms som egen
+  // glosa med forms hämtas dess former automatiskt.
+  //
+  // Opersonliga verb (att regna) markeras med impersonal: true. Då frågas
+  // "det regnar / regnade / har regnat" och svaret har inget pronomen.
+  //
+  //   prompts: möjliga frågor på svenska (en slumpas fram varje gång)
+  //   answer:  rätt svar på finska
+  //   short:   godtas också men visas inte (i första person kan "minä" utelämnas)
+  const PERSONAL = {
+    present1sg: {
+      prompts: f => [`jag ${f}`], label: f => `jag ${f}`,
+      answer: f => `minä ${f}`, short: f => f
+    },
+    past3sg: {
+      prompts: f => [`han ${f}`, `hon ${f}`], label: f => `han/hon ${f}`,
+      answer: f => `hän ${f}`
+    },
+    perfectParticiple: {
+      prompts: f => [`jag har ${f}`], label: f => `jag har ${f}`,
+      answer: f => `minä olen ${f}`, short: f => `olen ${f}`
+    }
+  };
+
+  const impersonalRule = (sv, fi) => ({ prompts: f => [sv(f)], label: sv, answer: fi });
+  const IMPERSONAL = {
+    present1sg: impersonalRule(f => `det ${f}`, f => f),
+    past3sg: impersonalRule(f => `det ${f}`, f => f),
+    perfectParticiple: impersonalRule(f => `det har ${f}`, f => `on ${f}`)
+  };
+
+  const verbsByFinnish = new Map(vocabulary.filter(w => w.forms).map(w => [w.finnish.main, w]));
+  const listed = value => [value ?? []].flat().filter(v => typeof v === 'string' && v.trim());
+
+  // Alla godkända finska varianter av en form: glosans egna och synonymernas
+  function variantsOf(word, form) {
+    const synonyms = acceptedForms(word).slice(1);
+    return [...new Set([word, ...synonyms.map(s => verbsByFinnish.get(s))]
+      .flatMap(verb => listed(verb?.forms?.[form])))];
+  }
+
+  function formCards(word) {
+    const rules = word.impersonal ? IMPERSONAL : PERSONAL;
+    return Object.entries(rules).flatMap(([form, rule]) => {
+      const sv = word.swedish.forms?.[form];
+      const variants = variantsOf(word, form);
+      if (!sv || !listed(word.forms?.[form]).length) return [];
+      const [main, ...synonyms] = variants;
+      return [{
+        id: `${idOf(word)}:${form}`,
+        baseId: idOf(word),
+        form,
+        impersonal: Boolean(word.impersonal),
+        swedishForm: sv,
+        category: word.category,
+        swedish: { main: rule.label(sv) },
+        prompts: rule.prompts(sv),
+        finnish: { main: rule.answer(main), synonyms: synonyms.map(rule.answer) },
+        short: rule.short ? variants.map(rule.short) : [],
+        toAnswer: rule.answer
+      }];
+    });
+  }
+
+  // Allt som det sparas framsteg på: glosorna och verbens former
+  const cards = vocabulary.flatMap(word => [word, ...formCards(word)]);
+  const baseIdOf = card => card.baseId ?? idOf(card);
 
   // ---------- Tema ----------
   const root = document.documentElement;
@@ -973,7 +1054,7 @@
 
     document.querySelectorAll('#categoryList .wordlist').forEach(label => {
       const list = label.querySelector('input').value;
-      const words = vocabulary.filter(word => listOf(word) === list);
+      const words = cards.filter(word => listOf(word) === list);
       const average = memoryOf(words, now);
 
       const level = NOW_LEVELS.filter(limit => average >= limit).length;
@@ -1001,7 +1082,7 @@
     const fullBars = NOW_LEVELS[NOW_LEVELS.length - 1];
 
     const allKnown = chosen.length > 0 && chosen.every(list => {
-      const words = vocabulary.filter(word => listOf(word) === list);
+      const words = cards.filter(word => listOf(word) === list);
       return words.every(word => statusOf(word, now) === 'known') && memoryOf(words, now) >= fullBars;
     });
     const hasOtherLists = checkboxes().some(c => !c.checked);
@@ -1090,6 +1171,8 @@
   // caseSensitive-glosor), 0 = fel. Ä och ö är egna bokstäver, så a i stället
   // för ä räknas som ett stavfel.
   function gradeTyped(typed, word) {
+    if (word.baseId !== undefined) return gradeVerbForm(typed, word);
+
     const caseSensitive = Boolean(word.finnish.caseSensitive ?? word.caseSensitive);
     const typedNorm = normalize(typed);
     let best = null;
@@ -1113,10 +1196,50 @@
     return { points: almost ? 0.5 : 0, match: almost?.match };
   }
 
+  // Böjningsformer bedöms strängare, eftersom en enda bokstav ofta byter tempus
+  // eller person (olen / olin). Bara prickarna över ä och ö ger "nästan rätt".
+  function gradeVerbForm(typed, card) {
+    const withoutDots = text => text.replace(/ä/g, 'a').replace(/ö/g, 'o');
+    const typedNorm = normalize(typed);
+    const forms = [...acceptedForms(card), ...card.short];
+
+    const exact = forms.find(form => normalize(form) === typedNorm);
+    if (exact) return { points: 1, match: exact };
+
+    const near = forms.find(form => withoutDots(normalize(form)) === withoutDots(typedNorm));
+    return { points: near ? 0.5 : 0, match: near };
+  }
+
   // ---------- Förhörets gång ----------
+  // Distraktorer för en böjningsform: samma form av andra verb, med samma
+  // pronomen som rätt svar. Verb med samma svenska form hoppas över, eftersom
+  // deras svar också skulle kunna vara rätt. Opersonliga verb används inte som
+  // alternativ till personliga ("hän satoi"). Presens av ett opersonligt verb
+  // kan inte jämföras med andra verbs jag-form, så där tas i första hand andra
+  // opersonliga verb och sedan verbets egna övriga former.
+  function formDistractors(card) {
+    const accepted = new Set([...acceptedForms(card), ...card.short]);
+    const impersonalPresent = card.impersonal && card.form === 'present1sg';
+    const others = cards.filter(other =>
+      other.form === card.form && other.baseId !== card.baseId && other.swedishForm !== card.swedishForm &&
+      (card.impersonal ? !impersonalPresent || other.impersonal : !other.impersonal)
+    );
+    const options = others.map(other => {
+      const raw = vocabulary.find(w => idOf(w) === other.baseId).forms[card.form];
+      return card.toAnswer(listed(raw)[0]);
+    });
+    if (impersonalPresent && options.length < 2) {
+      options.push(...cards
+        .filter(other => other.baseId === card.baseId && other.form && other.form !== card.form)
+        .map(other => other.finnish.main));
+    }
+    return [...new Set(options)].filter(option => !accepted.has(option));
+  }
+
   // Felaktiga alternativ för Igenkänning. Med synonymer påslaget tas alla
   // godkända former bort, så att ett rätt svar aldrig visas som fel alternativ.
   function distractorsFor(word) {
+    if (word.baseId !== undefined) return formDistractors(word);
     const wrong = word.multipleChoice || [];
     if (!RECOGNITION_ACCEPTS_SYNONYMS) return wrong;
     const accepted = new Set(acceptedForms(word));
@@ -1129,7 +1252,9 @@
     const chosen = new Set(selectedCategories());
     if (!chosen.size) return setMessage('Välj minst en ordlista.');
 
-    const pool = vocabulary.filter(word => chosen.has(listOf(word)));
+    // I Igenkänning kräver en form minst två andra verb att ta alternativ från
+    const pool = cards.filter(word => chosen.has(listOf(word)) &&
+      (selectedMode !== 'recognition' || word.baseId === undefined || formDistractors(word).length >= 2));
     if (pool.length < SESSION_LENGTH) {
       return setMessage(
         `Det finns bara ${pool.length} ord i de valda ordlistorna. Välj fler ordlistor (minst ${SESSION_LENGTH} ord behövs).`
@@ -1156,6 +1281,7 @@
         : word.finnish.main;
       return {
         word,
+        prompt: word.prompts ? pick(word.prompts, 1)[0] : word.swedish.main,
         correctAnswer,
         options: mode === 'recognition'
           ? shuffle([correctAnswer, ...pick(distractorsFor(word), 2)])
@@ -1191,7 +1317,7 @@
 
     $('counter').textContent = `Fråga ${index + 1} av ${SESSION_LENGTH}`;
     $('barFill').style.width = `${(index / SESSION_LENGTH) * 100}%`;
-    $('word').textContent = question.word.swedish.main;
+    $('word').textContent = question.prompt;
     $('synonymTip').hidden = true;
 
     Object.entries(PANELS).forEach(([id, panel]) => { $(panel).hidden = id !== mode; });
@@ -1219,7 +1345,7 @@
     playSound(points === 1 ? 'correct' : 'wrong');
 
     results.push({
-      swedish: questions[index].word.swedish.main,
+      swedish: questions[index].prompt,
       correctAnswer: questions[index].correctAnswer,
       points
     });
@@ -1267,7 +1393,7 @@
 
   function chooseOption(choice) {
     const { correctAnswer, word } = questions[index];
-    const accepted = RECOGNITION_ACCEPTS_SYNONYMS ? acceptedForms(word) : [correctAnswer];
+    const accepted = RECOGNITION_ACCEPTS_SYNONYMS ? [...acceptedForms(word), ...(word.short ?? [])] : [correctAnswer];
     if (!submit(accepted.includes(choice) ? 1 : 0)) return;
 
     document.querySelectorAll('.option').forEach(button => {
@@ -1399,7 +1525,7 @@
     const lines = [['participant_id', 'app_version', 'word_id', 'swedish', 'finnish', 'word_list',
       'stability_days', 'reps', 'lapses', 'first_seen_utc', 'last_seen_utc', 'practice_days']];
 
-    vocabulary
+    cards
       .flatMap(word => {
         const entry = progress[idOf(word)];
         return entry ? [{ word, entry }] : [];
