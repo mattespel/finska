@@ -5,6 +5,6 @@
 // category: 'Chapter 5a: Harvey', och inte av vilken fil glosan ligger i.
 export default [
   'vocabulary_substantiv.js',
-  'vocabulary_verb.js'
+  'vocabulary_verb.js',
   'vocabulary_adjektiv.js'
 ];
