@@ -1037,7 +1037,9 @@
       delete entry.failed;
     }
     entry.days = (entry.days ?? 1) + (seenToday(entry, now) ? 0 : 1); // före lastSeen ändras
-    entry.lastSeen = now;
+    // Ett nytt svar måste alltid räknas som nyare än posten det bygger på, även om
+    // den har en tid i framtiden (importerad från en enhet vars klocka går före)
+    entry.lastSeen = Math.max(now, entry.lastSeen + 1);
     return entry;
   }
 
