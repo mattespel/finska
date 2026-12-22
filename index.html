@@ -146,6 +146,15 @@
     :root[data-sound="off"] .icon-sound-on,
     :root:not([data-sound="off"]) .icon-sound-off { display: none; }
 
+    /* Rutan för att flytta framsteg mellan enheter */
+    .sync { width: min(360px, calc(100% - 32px)); color: var(--text); }
+    .sync::backdrop { background: rgb(0 0 0 / 0.45); }
+    .sync h2 { font-size: 1.2rem; }
+    .sync p { margin: 8px 0 14px; font-size: 0.9rem; color: var(--muted); }
+    .sync button { margin-top: 8px; }
+    .sync .status { margin: 12px 0 0; color: var(--text); font-weight: 600; }
+    .sync .status:empty { display: none; }
+
     /* ---------- Startsida ---------- */
     .lede { color: var(--muted); margin: 8px 0 24px; }
 
@@ -435,6 +444,9 @@
 <div class="app">
 
   <header class="topbar">
+    <button class="icon-button" id="syncButton" type="button" aria-label="Exportera eller importera framsteg" title="Exportera eller importera framsteg">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg>
+    </button>
     <button class="icon-button" id="soundToggle" type="button">
       <svg class="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
       <svg class="icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>
@@ -531,6 +543,16 @@
 
   </main>
 
+  <dialog class="panel sync" id="syncDialog" aria-labelledby="syncTitle">
+    <h2 id="syncTitle">Flytta framsteg</h2>
+    <p>Exportera en fil på den ena enheten och importera den på den andra.</p>
+    <button class="primary" id="exportProgress" type="button">Exportera framsteg</button>
+    <button class="secondary" id="importProgress" type="button">Importera framsteg</button>
+    <button class="secondary" id="closeSync" type="button">Stäng</button>
+    <input id="importFile" type="file" accept=".csv,text/csv" hidden>
+    <p class="status" id="syncStatus" role="status"></p>
+  </dialog>
+
   <!-- Tips under övningsrutan (inte inuti den) -->
   <p class="tip" id="synonymTip" role="status" hidden>När du kan ett ord bra kan det börja dyka upp synonymer till det.</p>
 </div>
@@ -545,7 +567,7 @@
   // ==========================================================================
 
   // ---------- 1. Inställningar ----------
-  const APP_VERSION = '1.2-fi';   // skrivs i exporten, så att versioner kan skiljas åt
+  const APP_VERSION = '1.3-fi';   // skrivs i exporten, så att versioner kan skiljas åt
   const SESSION_LENGTH = 10;      // frågor per förhör (färre om för få kort är upplåsta)
   const EXPORT_ENABLED = false;   // true visar exportpanelen (loggning sker alltid)
   const LOG_STABILITY = true;     // skriver i konsolen hur stabiliteten ändras
@@ -637,12 +659,13 @@
   //   days       antal olika dagar kortet har övats
   //   reps       antal rätta eller nästan rätta svar
   //   failed     finns om senaste svaret var fel
+  const isValidEntry = e =>
+    Boolean(e) && Number.isFinite(e.stability) && e.stability > 0 && Number.isFinite(e.lastSeen);
+
   function loadProgress() {
     const data = readJson(KEYS.progress);
     if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
-    return Object.fromEntries(Object.entries(data).filter(([, e]) =>
-      e && Number.isFinite(e.stability) && e.stability > 0 && Number.isFinite(e.lastSeen)
-    ));
+    return Object.fromEntries(Object.entries(data).filter(([, e]) => isValidEntry(e)));
   }
 
   const progress = loadProgress();
@@ -1015,6 +1038,7 @@
   function show(screen) {
     SCREENS.forEach(id => { $(id).hidden = id !== screen; });
     $('synonymTip').hidden = true; // tipset hör bara till en pågående fråga
+    $('syncButton').hidden = screen !== 'startScreen'; // ingen import mitt i ett förhör
     document.body.dataset.screen = screen;
   }
 
@@ -1416,7 +1440,7 @@
     link.href = url;
     link.download = suffix ? `${name}_${suffix}.csv` : `${name}.csv`;
     link.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   // En rad per övat kort, högst stabilitet först
@@ -1449,7 +1473,91 @@
     return toCsv(lines);
   }
 
+  // --- Flytta framsteg mellan enheter ---
+  // CSV med en rad per kort, med exakta värden (tider i millisekunder)
+  const SYNC_COLUMNS = ['card_id', 'stability', 'lastSeen', 'firstSeen', 'days', 'reps', 'lapses', 'failed'];
+
+  function exportProgress() {
+    const rows = Object.entries(progress).map(([id, entry]) =>
+      [id, ...SYNC_COLUMNS.slice(1).map(key => (key === 'failed' ? (entry.failed ? 1 : 0) : entry[key] ?? ''))]);
+    if (!rows.length) return setSyncStatus('Det finns inga framsteg att exportera ännu.');
+
+    const date = new Date().toLocaleDateString('sv-SE');
+    downloadCsv(toCsv([SYNC_COLUMNS, ...rows]), `finska-framsteg_${date}`);
+    setSyncStatus(`Exporterade framsteg för ${rows.length} kort.`);
+  }
+
+  // Läser CSV med citattecken. Skiljetecknet kan vara komma eller semikolon,
+  // eftersom filen kan ha sparats om i ett kalkylprogram.
+  function parseCsv(text) {
+    const clean = text.replace(/^\uFEFF/, '');
+    const separator = clean.split('\n')[0].includes(';') ? ';' : ',';
+    const rows = [[]];
+    let cell = '', quoted = false;
+
+    for (let i = 0; i < clean.length; i++) {
+      const c = clean[i];
+      if (quoted) {
+        if (c !== '"') cell += c;
+        else if (clean[i + 1] === '"') { cell += '"'; i++; }
+        else quoted = false;
+      } else if (c === '"') quoted = true;
+      else if (c === separator || c === '\n') {
+        rows.at(-1).push(cell);
+        cell = '';
+        if (c === '\n') rows.push([]);
+      } else if (c !== '\r') cell += c;
+    }
+    rows.at(-1).push(cell);
+    return rows.filter(row => row.some(value => value !== ''));
+  }
+
+  // Slår ihop filen med det som finns här: för varje kort vinner den post som
+  // övades senast. Returnerar antalet uppdaterade kort, eller null vid fel fil.
+  function mergeProgress(text) {
+    const [header, ...rows] = parseCsv(text);
+    if (!header || !SYNC_COLUMNS.every(name => header.includes(name))) return null;
+
+    let updated = 0;
+    for (const row of rows) {
+      const value = name => row[header.indexOf(name)] ?? '';
+      const id = value('card_id');
+      const entry = {};
+      for (const key of SYNC_COLUMNS.slice(1, -1)) {
+        if (value(key) !== '') entry[key] = Number(value(key));
+      }
+      if (value('failed') === '1') entry.failed = true;
+
+      if (!id || !isValidEntry(entry) || progress[id]?.lastSeen >= entry.lastSeen) continue;
+      progress[id] = { reps: 0, lapses: 0, ...entry };
+      updated++;
+    }
+    return updated;
+  }
+
+  async function importProgress() {
+    const file = $('importFile').files[0];
+    $('importFile').value = ''; // så att samma fil kan väljas igen
+    if (!file) return;
+
+    let updated = null;
+    try { updated = mergeProgress(await file.text()); } catch {}
+    if (updated === null) return setSyncStatus('Filen gick inte att läsa. Välj en fil som exporterats härifrån.');
+
+    saveProgress();
+    updateMemoryBars();
+    updateRestNote();
+    setSyncStatus(updated ? `Uppdaterade ${updated} kort.` : 'Inget nytt i filen. Framstegen här är redan minst lika nya.');
+  }
+
+  const setSyncStatus = text => { $('syncStatus').textContent = text; };
+
   // ---------- 10. Händelser och start ----------
+  $('syncButton').onclick = () => { setSyncStatus(''); $('syncDialog').showModal(); };
+  $('closeSync').onclick = () => $('syncDialog').close();
+  $('exportProgress').onclick = exportProgress;
+  $('importProgress').onclick = () => $('importFile').click();
+  $('importFile').onchange = importProgress;
   $('themeToggle').onclick = toggleTheme;
   $('soundToggle').onclick = toggleSound;
   $('categoryList').onchange = onSelectionChanged;
