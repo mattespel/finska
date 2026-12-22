@@ -446,11 +446,11 @@ export const vocabulary = [
       main: 'att stå',
       forms: { present1sg: 'står', past3sg: 'stod', perfectParticiple: 'stått' }
     },
-    finnish: { main: 'seisoa', synonyms: ['seistä'] },
+    finnish: { main: 'seisoa', synonyms: [] },
     forms: {
-      present1sg: ['seison', 'seison'],
-      past3sg: ['seisoi', 'seisoi'],
-      perfectParticiple: ['seisonut', 'seissyt']
+      present1sg: ['seison'],
+      past3sg: ['seisoi'],
+      perfectParticiple: ['seisonut']
     },
     multipleChoice: ['nousta', 'istua', 'pysäyttää', 'seisauttaa', 'siistiä'] },
   { id: 'att-resa',
@@ -1458,4 +1458,246 @@ export const vocabulary = [
       perfectParticiple: 'näyttänyt'
     },
     multipleChoice: ['nähdä', 'näytellä', 'näkyä', 'neuvoa', 'katsoa'] },
+  // Fler verb, del 3
+  { id: 'att-kyssa',
+    category: 'Verb', swedish: {
+      main: 'att kyssa',
+      forms: { present1sg: 'kysser', past3sg: 'kysste', perfectParticiple: 'kysst' }
+    },
+    finnish: { main: 'suudella', synonyms: [] },
+    forms: { present1sg: 'suutelen', past3sg: 'suuteli', perfectParticiple: 'suudellut' },
+    multipleChoice: ['suositella', 'suuttua', 'halata', 'suudelma', 'hymyillä'] },
+  { id: 'att-krama',
+    category: 'Verb', swedish: {
+      main: 'att krama',
+      forms: { present1sg: 'kramar', past3sg: 'kramade', perfectParticiple: 'kramat' }
+    },
+    finnish: { main: 'halata', synonyms: [] },
+    forms: { present1sg: 'halaan', past3sg: 'halasi', perfectParticiple: 'halannut' },
+    multipleChoice: ['haluta', 'hakata', 'suudella', 'taputtaa', 'halkaista'] },
+  { id: 'att-dra',
+    category: 'Verb', swedish: {
+      main: 'att dra',
+      forms: { present1sg: 'drar', past3sg: 'drog', perfectParticiple: 'dragit' }
+    },
+    finnish: { main: 'vetää', synonyms: [] },
+    forms: { present1sg: 'vedän', past3sg: 'veti', perfectParticiple: 'vetänyt' },
+    multipleChoice: ['viedä', 'vetäytyä', 'työntää', 'vettyä', 'nostaa'] },
+  { id: 'att-knuffa',
+    category: 'Verb', swedish: {
+      main: 'att knuffa',
+      forms: { present1sg: 'knuffar', past3sg: 'knuffade', perfectParticiple: 'knuffat' }
+    },
+    finnish: { main: 'työntää', synonyms: [] },
+    forms: { present1sg: 'työnnän', past3sg: 'työnsi', perfectParticiple: 'työntänyt' },
+    multipleChoice: ['työllistää', 'vetää', 'tyytyä', 'potkaista', 'tönäistä'] },
+  { id: 'att-sparka',
+    category: 'Verb', swedish: {
+      main: 'att sparka',
+      forms: { present1sg: 'sparkar', past3sg: 'sparkade', perfectParticiple: 'sparkat' }
+    },
+    finnish: { main: 'potkaista', synonyms: [] },
+    forms: { present1sg: 'potkaisen', past3sg: 'potkaisi', perfectParticiple: 'potkaissut' },
+    multipleChoice: ['potkia', 'heittää', 'lyödä', 'poiketa', 'astua'] },
+  { id: 'att-skara',
+    category: 'Verb', swedish: {
+      main: 'att skära',
+      forms: { present1sg: 'skär', past3sg: 'skar', perfectParticiple: 'skurit' }
+    },
+    finnish: { main: 'leikata', synonyms: [] },
+    forms: { present1sg: 'leikkaan', past3sg: 'leikkasi', perfectParticiple: 'leikannut' },
+    multipleChoice: ['leikkiä', 'pilkkoa', 'repiä', 'liikata', 'sahata'] },
+  { id: 'att-baka',
+    category: 'Verb', swedish: {
+      main: 'att baka',
+      forms: { present1sg: 'bakar', past3sg: 'bakade', perfectParticiple: 'bakat' }
+    },
+    finnish: { main: 'leipoa', synonyms: [] },
+    forms: { present1sg: 'leivon', past3sg: 'leipoi', perfectParticiple: 'leiponut' },
+    multipleChoice: ['leikata', 'keittää', 'paistaa', 'levittää', 'leipoutua'] },
+  { id: 'att-mala',
+    category: 'Verb', swedish: {
+      main: 'att måla',
+      forms: { present1sg: 'målar', past3sg: 'målade', perfectParticiple: 'målat' }
+    },
+    finnish: { main: 'maalata', synonyms: [] },
+    forms: { present1sg: 'maalaan', past3sg: 'maalasi', perfectParticiple: 'maalannut' },
+    multipleChoice: ['piirtää', 'maalailla', 'maksaa', 'maistaa', 'värjätä'] },
+  { id: 'att-rita',
+    category: 'Verb', swedish: {
+      main: 'att rita',
+      forms: { present1sg: 'ritar', past3sg: 'ritade', perfectParticiple: 'ritat' }
+    },
+    finnish: { main: 'piirtää', synonyms: [] },
+    forms: { present1sg: 'piirrän', past3sg: 'piirsi', perfectParticiple: 'piirtänyt' },
+    multipleChoice: ['piirittää', 'kirjoittaa', 'maalata', 'siirtää', 'piirtyä'] },
+  { id: 'att-stjala',
+    category: 'Verb', swedish: {
+      main: 'att stjäla',
+      forms: { present1sg: 'stjäl', past3sg: 'stal', perfectParticiple: 'stulit' }
+    },
+    finnish: { main: 'varastaa', synonyms: [] },
+    forms: { present1sg: 'varastan', past3sg: 'varasti', perfectParticiple: 'varastanut' },
+    multipleChoice: ['varmistaa', 'varata', 'varastoida', 'varustaa', 'ryöstää'] },
+  { id: 'att-gomma',
+    category: 'Verb', swedish: {
+      main: 'att gömma',
+      forms: { present1sg: 'gömmer', past3sg: 'gömde', perfectParticiple: 'gömt' }
+    },
+    finnish: { main: 'piilottaa', synonyms: [] },
+    forms: { present1sg: 'piilotan', past3sg: 'piilotti', perfectParticiple: 'piilottanut' },
+    multipleChoice: ['piiloutua', 'peittää', 'unohtaa', 'pilata', 'säilyttää'] },
+  { id: 'att-tappa-bort',
+    category: 'Verb', swedish: {
+      main: 'att tappa bort',
+      forms: { present1sg: 'tappar bort', past3sg: 'tappade bort', perfectParticiple: 'tappat bort' }
+    },
+    finnish: { main: 'kadottaa', synonyms: [] },
+    forms: { present1sg: 'kadotan', past3sg: 'kadotti', perfectParticiple: 'kadottanut' },
+    multipleChoice: ['kadota', 'kaataa', 'löytää', 'kaduttaa', 'unohtaa'] },
+  { id: 'att-byta',
+    category: 'Verb', swedish: {
+      main: 'att byta',
+      forms: { present1sg: 'byter', past3sg: 'bytte', perfectParticiple: 'bytt' }
+    },
+    finnish: { main: 'vaihtaa', synonyms: [] },
+    forms: { present1sg: 'vaihdan', past3sg: 'vaihtoi', perfectParticiple: 'vaihtanut' },
+    multipleChoice: ['vaihtua', 'vaatia', 'muuttaa', 'vaieta', 'vaihdella'] },
+  { id: 'att-mata',
+    category: 'Verb', swedish: {
+      main: 'att mäta',
+      forms: { present1sg: 'mäter', past3sg: 'mätte', perfectParticiple: 'mätt' }
+    },
+    finnish: { main: 'mitata', synonyms: [] },
+    forms: { present1sg: 'mittaan', past3sg: 'mittasi', perfectParticiple: 'mitannut' },
+    multipleChoice: ['mitätöidä', 'punnita', 'laskea', 'miettiä', 'mahtua'] },
+  { id: 'att-rakna',
+    category: 'Verb', swedish: {
+      main: 'att räkna',
+      forms: { present1sg: 'räknar', past3sg: 'räknade', perfectParticiple: 'räknat' }
+    },
+    finnish: { main: 'laskea', synonyms: [] },
+    forms: { present1sg: 'lasken', past3sg: 'laski', perfectParticiple: 'laskenut' },
+    multipleChoice: ['laskeutua', 'lukea', 'laskettaa', 'laskuttaa', 'mitata'] },
+  { id: 'att-sy',
+    category: 'Verb', swedish: {
+      main: 'att sy',
+      forms: { present1sg: 'syr', past3sg: 'sydde', perfectParticiple: 'sytt' }
+    },
+    finnish: { main: 'ommella', synonyms: [] },
+    forms: { present1sg: 'ompelen', past3sg: 'ompeli', perfectParticiple: 'ommellut' },
+    multipleChoice: ['omistaa', 'neuloa', 'virkata', 'omaksua', 'korjata'] },
+  { id: 'att-andas',
+    category: 'Verb', swedish: {
+      main: 'att andas',
+      forms: { present1sg: 'andas', past3sg: 'andades', perfectParticiple: 'andats' }
+    },
+    finnish: { main: 'hengittää', synonyms: [] },
+    forms: { present1sg: 'hengitän', past3sg: 'hengitti', perfectParticiple: 'hengittänyt' },
+    multipleChoice: ['hengailla', 'henkiä', 'huokaista', 'haistaa', 'puhaltaa'] },
+  { id: 'att-viska',
+    category: 'Verb', swedish: {
+      main: 'att viska',
+      forms: { present1sg: 'viskar', past3sg: 'viskade', perfectParticiple: 'viskat' }
+    },
+    finnish: { main: 'kuiskata', synonyms: [] },
+    forms: { present1sg: 'kuiskaan', past3sg: 'kuiskasi', perfectParticiple: 'kuiskannut' },
+    multipleChoice: ['huutaa', 'viskata', 'kuivata', 'kuiskuttaa', 'mumista'] },
+  { id: 'att-skrika',
+    category: 'Verb', swedish: {
+      main: 'att skrika',
+      forms: { present1sg: 'skriker', past3sg: 'skrek', perfectParticiple: 'skrikit' }
+    },
+    finnish: { main: 'huutaa', synonyms: [] },
+    forms: { present1sg: 'huudan', past3sg: 'huusi', perfectParticiple: 'huutanut' },
+    multipleChoice: ['huuhtoa', 'kuiskata', 'huitoa', 'huokaista', 'laulaa'] },
+  { id: 'att-dyka',
+    category: 'Verb', swedish: {
+      main: 'att dyka',
+      forms: { present1sg: 'dyker', past3sg: 'dök', perfectParticiple: 'dykt' }
+    },
+    finnish: { main: 'sukeltaa', synonyms: [] },
+    forms: { present1sg: 'sukellan', past3sg: 'sukelsi', perfectParticiple: 'sukeltanut' },
+    multipleChoice: ['sulkea', 'uida', 'sujahtaa', 'soutaa', 'upottaa'] },
+  // Fler verb, del 4
+  { id: 'att-hanga-upp',
+    category: 'Verb', swedish: {
+      main: 'att hänga upp',
+      forms: { present1sg: 'hänger upp', past3sg: 'hängde upp', perfectParticiple: 'hängt upp' }
+    },
+    finnish: { main: 'ripustaa', synonyms: [] },
+    forms: { present1sg: 'ripustan', past3sg: 'ripusti', perfectParticiple: 'ripustanut' },
+    multipleChoice: ['riippua', 'roikkua', 'rapsuttaa', 'asentaa', 'riisua'] },
+  { id: 'att-fylla',
+    category: 'Verb', swedish: {
+      main: 'att fylla',
+      forms: { present1sg: 'fyller', past3sg: 'fyllde', perfectParticiple: 'fyllt' }
+    },
+    finnish: { main: 'täyttää', synonyms: [] },
+    forms: { present1sg: 'täytän', past3sg: 'täytti', perfectParticiple: 'täyttänyt' },
+    multipleChoice: ['täytyä', 'tyhjentää', 'täydentää', 'kaataa', 'töytäistä'] },
+  { id: 'att-tomma',
+    category: 'Verb', swedish: {
+      main: 'att tömma',
+      forms: { present1sg: 'tömmer', past3sg: 'tömde', perfectParticiple: 'tömt' }
+    },
+    finnish: { main: 'tyhjentää', synonyms: [] },
+    forms: { present1sg: 'tyhjennän', past3sg: 'tyhjensi', perfectParticiple: 'tyhjentänyt' },
+    multipleChoice: ['täyttää', 'tyhjetä', 'tyhmentää', 'siivota', 'kaataa'] },
+  { id: 'att-lyfta',
+    category: 'Verb', swedish: {
+      main: 'att lyfta',
+      forms: { present1sg: 'lyfter', past3sg: 'lyfte', perfectParticiple: 'lyft' }
+    },
+    finnish: { main: 'nostaa', synonyms: [] },
+    forms: { present1sg: 'nostan', past3sg: 'nosti', perfectParticiple: 'nostanut' },
+    multipleChoice: ['nousta', 'noutaa', 'kantaa', 'laskea', 'nostattaa'] },
+  { id: 'att-grava',
+    category: 'Verb', swedish: {
+      main: 'att gräva',
+      forms: { present1sg: 'gräver', past3sg: 'grävde', perfectParticiple: 'grävt' }
+    },
+    finnish: { main: 'kaivaa', synonyms: [] },
+    forms: { present1sg: 'kaivan', past3sg: 'kaivoi', perfectParticiple: 'kaivanut' },
+    multipleChoice: ['kaivata', 'kaataa', 'haudata', 'kaikua', 'kuopia'] },
+  { id: 'att-fiska',
+    category: 'Verb', swedish: {
+      main: 'att fiska',
+      forms: { present1sg: 'fiskar', past3sg: 'fiskade', perfectParticiple: 'fiskat' }
+    },
+    finnish: { main: 'kalastaa', synonyms: [] },
+    forms: { present1sg: 'kalastan', past3sg: 'kalasti', perfectParticiple: 'kalastanut' },
+    multipleChoice: ['kalistaa', 'metsästää', 'sukeltaa', 'soutaa', 'kalastella'] },
+  { id: 'att-jaga',
+    category: 'Verb', swedish: {
+      main: 'att jaga',
+      forms: { present1sg: 'jagar', past3sg: 'jagade', perfectParticiple: 'jagat' }
+    },
+    finnish: { main: 'metsästää', synonyms: [] },
+    forms: { present1sg: 'metsästän', past3sg: 'metsästi', perfectParticiple: 'metsästänyt' },
+    multipleChoice: ['kalastaa', 'menestyä', 'ampua', 'jahdata', 'metelöidä'] },
+  { id: 'att-gissa',
+    category: 'Verb', swedish: {
+      main: 'att gissa',
+      forms: { present1sg: 'gissar', past3sg: 'gissade', perfectParticiple: 'gissat' }
+    },
+    finnish: { main: 'arvata', synonyms: [] },
+    forms: { present1sg: 'arvaan', past3sg: 'arvasi', perfectParticiple: 'arvannut' },
+    multipleChoice: ['arvioida', 'arvostaa', 'luulla', 'tietää', 'arpoa'] },
+  { id: 'att-lasa-dorr',
+    category: 'Verb', swedish: {
+      main: 'att låsa (en dörr)',
+      forms: { present1sg: 'låser', past3sg: 'låste', perfectParticiple: 'låst' }
+    },
+    finnish: { main: 'lukita', synonyms: [] },
+    forms: { present1sg: 'lukitsen', past3sg: 'lukitsi', perfectParticiple: 'lukinnut' },
+    multipleChoice: ['lukea', 'sulkea', 'avata', 'lukkiutua', 'liittää'] },
+  { id: 'att-tanda',
+    category: 'Verb', swedish: {
+      main: 'att tända',
+      forms: { present1sg: 'tänder', past3sg: 'tände', perfectParticiple: 'tänt' }
+    },
+    finnish: { main: 'sytyttää', synonyms: [] },
+    forms: { present1sg: 'sytytän', past3sg: 'sytytti', perfectParticiple: 'sytyttänyt' },
+    multipleChoice: ['syttyä', 'sammuttaa', 'synnyttää', 'polttaa', 'syyttää'] },
 ];
