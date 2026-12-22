@@ -643,7 +643,7 @@
     try { return localStorage.getItem(key); } catch { return null; }
   }
   function writeText(key, value) {
-    try { localStorage.setItem(key, value); } catch {}
+    try { localStorage.setItem(key, value); } catch (error) { console.error(`Kunde inte spara ${key}:`, error); }
   }
   function readJson(key) {
     try { return JSON.parse(readText(key)); } catch { return null; }
