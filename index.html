@@ -298,7 +298,7 @@
       border-radius: 6px;
     }
 
-    /* Tips under svarsalternativen (visas bara ibland, se maybeShowSynonymTip) */
+    /* Tips under svarsalternativen (visas ibland, se maybeShowSynonymTip) */
     .tip {
       margin: 14px 0 0;
       padding: 10px 14px;
@@ -368,7 +368,7 @@
       color: var(--tone-text);
     }
 
-    :is(.option):is(.correct, .incorrect) kbd { border-color: currentColor; color: inherit; }
+    .option:is(.correct, .incorrect) kbd { border-color: currentColor; color: inherit; }
 
     /* ---------- Export (visas bara när EXPORT_ENABLED är true) ---------- */
     .export { display: grid; gap: 12px; margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
@@ -470,9 +470,6 @@
         <p><span class="key"></span>Minne</p>
       </div>
 
-
-
-
       <div class="export" id="exportPanel" hidden>
         <h2>Exportera data</h2>
         <label class="field">Deltagar-ID
@@ -541,30 +538,55 @@
 <script type="module">
   import files from './data/files.js';
 
-  // ---------- Inställningar ----------
-  const SESSION_LENGTH = 10;
-  // Sätt till true den dag datan ska exporteras. Då visas exportpanelen längst
-  // ner på startsidan. Loggningen sker hela tiden oavsett vad detta är satt till.
-  const EXPORT_ENABLED = false;
-  const LOG_STABILITY = true; // skriver i konsolen hur stabiliteten ändrats efter varje svar
-  const APP_VERSION = '1.1-fi'; // skrivs i exporten, så att data från olika versioner kan skiljas åt
-  const DELAY_CORRECT = 1000;
-  const DELAY_OTHER = 2000;
-  const DELAY_RECALL = 1000;
-  const DELAY_TYPED_WRONG = 3500; // fel svar i Produktion: tid att läsa det rätta svaret
+  // ==========================================================================
+  // Innehåll: 1 Inställningar · 2 Lagring · 3 Glosor och kort · 4 Minnesmodell
+  // och urval · 5 Bedömning · 6 Gränssnitt · 7 Startsida · 8 Förhör
+  // · 9 Resultat och export · 10 Händelser och start
+  // ==========================================================================
 
-  // true = i Igenkänning kan även synonymer/alternativ (se acceptedForms) vara
-  // det rätta alternativet, men bara för ord eleven redan kan (se
-  // showsSynonyms nedan). Alla godkända former räknas som rätt om de väljs.
-  // Felaktiga alternativ som råkar vara synonymer sorteras bort.
-  // false = bara huvudsvaret (finnish.main) är rätt, som tidigare.
+  // ---------- 1. Inställningar ----------
+  const APP_VERSION = '1.2-fi';   // skrivs i exporten, så att versioner kan skiljas åt
+  const SESSION_LENGTH = 10;      // frågor per förhör (färre om för få kort är upplåsta)
+  const EXPORT_ENABLED = false;   // true visar exportpanelen (loggning sker alltid)
+  const LOG_STABILITY = true;     // skriver i konsolen hur stabiliteten ändras
+
+  // Paus före nästa fråga, i millisekunder
+  const DELAY = { correct: 1000, other: 2000, recall: 1000, typedWrong: 3500 };
+
+  // true = i Igenkänning kan en synonym vara det rätta alternativet (för ord som
+  // eleven redan kan), och alla godkända former räknas som rätt.
+  // false = bara huvudsvaret är rätt.
   const RECOGNITION_ACCEPTS_SYNONYMS = true;
-  const SYNONYM_MIN_STABILITY = 14; // dagar: så stabilt måste ordet vara för att synonymer ska visas
+  const SYNONYM_TIP_REPEAT_DAYS = 7;  // så ofta får tipset om synonymer visas igen
 
-  // Tips om synonymer i Igenkänning: visas första gången en synonym dyker upp,
-  // och på nytt om det gått mer än så här många dagar sedan det senast visades.
-  const SYNONYM_TIP_KEY = 'synonymTipShown.fi';
-  const SYNONYM_TIP_REPEAT_DAYS = 7;
+  // Spaced repetition. Se avsnitt 4 för hur värdena används.
+  const SRS = {
+    minStability: 1,          // dagar, golv efter fel svar
+    maxStability: 365,        // dagar, tak
+    lapseFactor: 0.4,         // fel svar multiplicerar stabiliteten med detta
+
+    // Största ökningen vid rätt svar. Ett skrivet svar är starkare bevis än ett val.
+    gain: { recognition: 2.5, recall: 3.0, production: 3.5 },
+    almostGain: 2.0,          // "nästan rätt" ger en mindre ökning
+    minGain: 0.10,            // minsta ökning (+10 %), även vid omedelbar repetition
+
+    // Startstabilitet (dagar) efter första mötet
+    firstStability: { recognition: 2.5, recall: 3.0, production: 3.5 },
+    firstAlmost: 2.0,
+
+    // Urval: vikt = e^(weightSteepness × (1 − recall))
+    weightSteepness: 6,       // högre = svaga ord prioriteras hårdare
+    newRecall: 0.75,          // ett nytt ord väger som ett ord med denna recall
+    seenTodayFactor: 0.1,     // rätt besvarat idag: dras sällan igen
+
+    recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
+    knownRecall: 0.75,        // minst så här hög recall = "kan just nu"
+    synonymMinStability: 14   // dagar innan synonymer visas i Igenkänning
+  };
+
+  // Minnesstaplar: nedre gräns (medelvärde av recall) för 1, 2 och 3 staplar
+  const BAR_LEVELS = [0.45, 0.65, 0.85];
+  const BAR_LABELS = ['Kan nästan inga ord just nu', 'Kan några ord just nu', 'Kan många ord just nu', 'Kan nästan alla ord just nu'];
 
   const MODES = [
     { id: 'recognition', name: 'Igenkänning', desc: 'Välj rätt alternativ.', level: 'lätt' },
@@ -575,255 +597,170 @@
   const PANELS = { recognition: 'options', recall: 'recall', production: 'typing' };
   const SCREENS = ['startScreen', 'quizScreen', 'resultsScreen'];
 
+  // Poäng → status, symbol och text
   const STATUS = { 1: 'correct', 0.5: 'almost', 0: 'incorrect' };
   const MARKS = { correct: '✓', almost: '~', incorrect: '✗' };
   const LABELS = { correct: 'Rätt', almost: 'Nästan rätt', incorrect: 'Fel' };
 
-  // ---------- Minnesmodell (repetition med tidsavstånd) ----------
-  // Varje ord har en "stabilitet": antal dagar tills sannolikheten att minnas
-  // ordet har sjunkit till 50 %. Sannolikheten just nu räknas ut vid behov:
-  //   recall = 0,5 ^ (dagar sedan senast / stabilitet)
-  // Därför behöver inget "förfall" sparas, bara { stability, lastSeen, reps, lapses }
-  // samt, för uppföljning, firstSeen (första mötet) och days (antal olika dagar
-  // ordet övats; för framsteg sparade före detta tillägg är det en nedre gräns).
-  const STORAGE_KEY = 'vocabProgress.v1.fi';
-
   const MS_PER_DAY = 86_400_000;
-  const MIN_STABILITY = 1;     // dagar, golv efter fel svar
-  const MAX_STABILITY = 365;   // dagar, tak
-  const LAPSE_FACTOR = 0.4;    // fel svar multiplicerar stabiliteten med detta
 
-  // Största möjliga ökning av stabiliteten vid rätt svar. Skrivet svar är
-  // starkare bevis för bestående kunskap än ett gissningsbart val.
-  const GAIN = { recognition: 2.5, recall: 3.0, production: 3.5 };
-  const ALMOST_GAIN = 2.0;     // "nästan rätt" (stavfel) ger bara en liten ökning
+  // ---------- 2. Lagring ----------
+  // Ändra inte nycklarna: då försvinner elevernas sparade data.
+  // ('theme' och 'sound' används också av skriptet i <head>.)
+  const KEYS = {
+    progress: 'vocabProgress.v1.fi',
+    sessions: 'vocabSessions.v1.fi',
+    lists: 'selectedLists.fi',
+    synonymTip: 'synonymTipShown.fi',
+    participant: 'participantId.fi'
+  };
+  const MAX_LOGGED_SESSIONS = 5000;
 
-  // Minsta ökning av stabiliteten vid rätt svar (0,10 = +10 %), även när ordet
-  // övas om direkt och nästan inget hade glömts. Cramming ger alltså en liten
-  // nytta, men utspridd repetition ger fortfarande klart mest.
-  const MIN_GAIN = 0.10;
-
-  // Första mötet med ett ord: eftersom ordet inte har någon tidigare historia
-  // kan ökningen inte räknas relativt tidigare minne. I stället får ordet en
-  // startstabilitet som beror på hur starkt beviset var.
-  const FIRST_STABILITY = { recognition: 2.5, recall: 3.0, production: 3.5 };
-  const FIRST_ALMOST = 2.0;
-
-  // Urval av ord till en övningsomgång: ett viktat slumpurval där ord som bör
-  // repeteras (se RECALL_HIGH) väger mycket tungt, nya ord lite och ord som kan
-  // bra mycket lite (särskilt om de redan besvarats rätt idag).
-  const DUE_WEIGHT = 10;          // bör repeteras, gånger 1–2 efter hur glömt ordet är
-  const NEW_WORD_WEIGHT = 1;
-  const WEIGHT_FLOOR = 0.02;      // ord som kan bra
-  const SEEN_TODAY_FACTOR = 0.1;
-
-  // Minnesstaplar per ordlista: nedre gränser för 1, 2 och 3 staplar
-  // (medelvärdet av sannolikheten att minnas orden just nu, 0–1)
-  const NOW_LEVELS = [0.45, 0.65, 0.85];
-  const NOW_LABELS = ['Kan nästan inga ord just nu', 'Kan några ord just nu', 'Kan många ord just nu', 'Kan nästan alla ord just nu'];
-
-  // Över den här sannolikheten att minnas räknas ett ord som "kan just nu"
-  const RECALL_HIGH = 0.75;
-
-  // Ett ord som senast besvarades fel räknas som "inte kunnat", även precis efter
-  // svaret: tidsberäkningen ensam skulle annars ge nästan 100 % direkt efter svaret.
-  const RECALL_AFTER_LAPSE = 0.5;
-
-  const idOf = word => word.id ?? word.swedish.main;
-
-  function loadProgress() {
-    try {
-      const data = JSON.parse(localStorage.getItem(STORAGE_KEY));
-      if (data && typeof data === 'object' && !Array.isArray(data)) {
-        return Object.fromEntries(Object.entries(data).filter(([, e]) =>
-          e && Number.isFinite(e.stability) && e.stability > 0 && Number.isFinite(e.lastSeen)
-        ));
-      }
-    } catch {}
-    return {};
+  // Lagringen kan vara avstängd eller full; appen fungerar ändå, utan att spara
+  function readText(key) {
+    try { return localStorage.getItem(key); } catch { return null; }
   }
+  function writeText(key, value) {
+    try { localStorage.setItem(key, value); } catch {}
+  }
+  function readJson(key) {
+    try { return JSON.parse(readText(key)); } catch { return null; }
+  }
+  const readArray = key => {
+    const data = readJson(key);
+    return Array.isArray(data) ? data : [];
+  };
+  const writeJson = (key, value) => writeText(key, JSON.stringify(value));
 
-  function saveProgress() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(progress)); } catch {}
+  // Framsteg per kort-id: { stability, lastSeen, firstSeen, days, reps, lapses, failed? }
+  //   stability  dagar tills sannolikheten att minnas har sjunkit till 50 %
+  //   days       antal olika dagar kortet har övats
+  //   reps       antal rätta eller nästan rätta svar
+  //   failed     finns om senaste svaret var fel
+  function loadProgress() {
+    const data = readJson(KEYS.progress);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return {};
+    return Object.fromEntries(Object.entries(data).filter(([, e]) =>
+      e && Number.isFinite(e.stability) && e.stability > 0 && Number.isFinite(e.lastSeen)
+    ));
   }
 
   const progress = loadProgress();
+  const saveProgress = () => writeJson(KEYS.progress, progress);
 
-  // Förhörslogg: en rad per förhör (även avbrutna), för uppföljning av hur och
-  // hur mycket eleven övat. Sparas separat från framstegen.
-  const SESSIONS_KEY = 'vocabSessions.v1.fi';
-  const MAX_LOGGED_SESSIONS = 5000;
+  // ---------- 3. Glosor och kort ----------
+  // Glosorna läses från filerna i data/ (listade i data/files.js). Varje fil
+  // exporterar `vocabulary`. En glosas ordlista bestäms av fältet `category`.
+  // En fil som saknas eller har fel hoppas över.
+  //
+  // Allt som kan frågas är ett "kort" med egna framsteg. Varje glosa ger ett kort
+  // för grundformen, och ett verb med böjningsformer ger dessutom ett per form:
+  //
+  //   id        nyckel för framstegen: "att-vara" eller "att-vara:past3sg"
+  //   baseId    glosans id (samma för alla verbets kort)
+  //   category  ordlista
+  //   label     svensk text i resultat och export
+  //   prompts   möjliga frågor (en slumpas fram)
+  //   answer    huvudsvaret på finska
+  //   synonyms  godtas och visas
+  //   hidden    godtas men visas inte (utelämnat "minä")
+  //   requires  kort som måste ha klarats innan detta får frågas
+  //
+  // Verb i datafilerna:
+  //   swedish.forms och forms: { present1sg, past3sg, perfectParticiple }
+  //   En form kan vara en lista med huvudsvaret först: ['alkoi', 'aloitti'].
+  //   Finns en synonym som egen glosa med forms hämtas dess former automatiskt.
+  //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
 
-  function loadSessions() {
-    try {
-      const data = JSON.parse(localStorage.getItem(SESSIONS_KEY));
-      return Array.isArray(data) ? data : [];
-    } catch { return []; }
-  }
+  const idOf = word => word.id ?? word.swedish.main;
+  const listOf = word => String(word.category ?? '').trim() || 'Övrigt';
+  const textsIn = value => [value ?? []].flat().filter(v => typeof v === 'string' && v.trim());
 
-  function logSession(completed) {
-    if (sessionLogged || !results.length) return;
-    sessionLogged = true;
-    const sessions = loadSessions();
-    sessions.push({
-      start: sessionStart,
-      end: Date.now(),
-      mode,
-      lists: sessionLists,
-      answered: results.length,
-      score,
-      length: SESSION_LENGTH,
-      completed
-    });
-    try { localStorage.setItem(SESSIONS_KEY, JSON.stringify(sessions.slice(-MAX_LOGGED_SESSIONS))); } catch {}
-  }
-
-  function recallProbability(entry, now) {
-    const days = Math.max(0, (now - entry.lastSeen) / MS_PER_DAY);
-    return 0.5 ** (days / entry.stability);
-  }
-
-  // Sannolikhet att minnas ordet just nu, för urval och notiser. Ett ord som
-  // senast besvarades fel hålls nere tills det besvaras rätt igen.
-  function recallNow(entry, now) {
-    const r = recallProbability(entry, now);
-    return entry.failed ? Math.min(r, RECALL_AFTER_LAPSE) : r;
-  }
-
-  // Uppdaterar minnesmodellen efter ett svar. points: 1 = rätt, 0.5 = nästan, 0 = fel.
-  function updateEntry(entry, points, mode, now) {
-    // Första mötet: fast startstabilitet i stället för relativ ökning
-    if (!entry) {
-      if (points === 1) return { stability: FIRST_STABILITY[mode], lastSeen: now, firstSeen: now, days: 1, reps: 1, lapses: 0 };
-      if (points === 0.5) return { stability: FIRST_ALMOST, lastSeen: now, firstSeen: now, days: 1, reps: 1, lapses: 0 };
-      return { stability: MIN_STABILITY, lastSeen: now, firstSeen: now, days: 1, reps: 0, lapses: 1, failed: true };
+  // Formerna i den ordning de låses upp. prompts: svenska frågor, label: svensk
+  // text i resultatet, answer: finskt svar, hidden: godtas utan att visas.
+  const PERSONAL = {
+    present1sg: {
+      prompts: f => [`jag ${f}`], label: f => `jag ${f}`,
+      answer: f => `minä ${f}`, hidden: f => f
+    },
+    past3sg: {
+      prompts: f => [`han ${f}`, `hon ${f}`], label: f => `han/hon ${f}`,
+      answer: f => `hän ${f}`
+    },
+    perfectParticiple: {
+      prompts: f => [`jag har ${f}`], label: f => `jag har ${f}`,
+      answer: f => `minä olen ${f}`, hidden: f => `olen ${f}`
     }
-
-    if (points === 0) {
-      entry.stability = Math.max(MIN_STABILITY, entry.stability * LAPSE_FACTOR);
-      entry.lapses++;
-      entry.failed = true;
-    } else {
-      // Ökningen skalas efter hur mycket som faktiskt hade glömts, men aldrig
-      // under MIN_GAIN. Att öva om samma ord direkt ger därför en liten ökning.
-      const r = recallProbability(entry, now);
-      const g = points === 1 ? GAIN[mode] : ALMOST_GAIN;
-      const factor = 1 + Math.max(MIN_GAIN, (g - 1) * (1 - r));
-      entry.stability = Math.min(MAX_STABILITY, entry.stability * factor);
-      entry.reps++;
-      delete entry.failed;
-    }
-    // Räkna olika övningsdagar (jämförs med förra gången innan lastSeen skrivs över)
-    entry.days = (entry.days ?? 1) + (seenToday(entry, now) ? 0 : 1);
-    entry.lastSeen = now;
-    return entry;
-  }
-
-  // Skriver en rad i konsolen efter varje svar: sannolikheten att minnas ordet
-  // just före svaret (R) och hur stabiliteten ändrats (gammal → ny).
-  //   rätt/nästan rätt: S_new = S_old × [1 + max(MIN_GAIN, (G − 1)(1 − R))]
-  //   fel:              S_new = max(MIN_STABILITY, S_old × LAPSE_FACTOR)
-  // before är en kopia av ordets post före svaret (null vid första mötet).
-  function logStability(id, before, after, points, mode, now) {
-    const f = n => n.toLocaleString('sv-SE', { maximumFractionDigits: 2 });
-    const parts = [`[${id}]`, mode, LABELS[STATUS[points]]];
-
-    if (!before) {
-      parts.push('nytt ord', `stabilitet → ${f(after.stability)} dagar`);
-    } else {
-      const r = recallProbability(before, now);
-      parts.push(
-        `sannolikhet att minnas ${Math.round(r * 100)} %`,
-        `stabilitet ${f(before.stability)} → ${f(after.stability)} dagar (×${f(after.stability / before.stability)})`
-      );
-    }
-    console.log(parts.join(' · '));
-  }
-
-  const seenToday = (entry, now) => new Date(entry.lastSeen).toDateString() === new Date(now).toDateString();
-
-  // 'new'   = aldrig övat
-  // 'due'   = bör repeteras: sannolikheten att minnas är under gränsen, eller
-  //           ordet besvarades fel senast
-  // 'known' = kan just nu
-  // Indelningen används för notiserna på startsidan. Urvalet (weightOf nedan)
-  // använder samma gräns, så att det som räknas som "bör repeteras" också är
-  // det som väger tyngst.
-  function statusOf(word, now) {
-    const entry = progress[idOf(word)];
-    if (!entry) return 'new';
-    return recallNow(entry, now) < RECALL_HIGH ? 'due' : 'known';
-  }
-
-  // Synonymer visas i Igenkänning bara för ord som eleven kan ganska bra:
-  // ordet räknas som "kan just nu" och har en stabilitet över
-  // SYNONYM_MIN_STABILITY dagar. Annars kan synonymerna förvirra den som
-  // fortfarande lär sig ordet.
-  function showsSynonyms(word, now) {
-    const entry = progress[idOf(word)];
-    return Boolean(entry) && statusOf(word, now) === 'known' && entry.stability > SYNONYM_MIN_STABILITY;
-  }
-
-  // Vikt i urvalet
-  function weightOf(word, now) {
-    const entry = progress[idOf(word)];
-    if (!entry) return NEW_WORD_WEIGHT;
-
-    const r = recallNow(entry, now);
-    if (r < RECALL_HIGH) return DUE_WEIGHT * (2 - r); // ju sämre minne, desto högre vikt
-
-    const weight = WEIGHT_FLOOR + (1 - r) ** 2;
-    return seenToday(entry, now) ? weight * SEEN_TODAY_FACTOR : weight;
-  }
-
-  // Viktat slumpurval utan återläggning (Efraimidis–Spirakis), i blandad ordning.
-  // Högst ett kort per verb (grundform eller böjning) i samma förhör, så att en
-  // fråga inte avslöjar svaret på en annan. Räcker orden inte till fylls det på.
-  function pickForSession(words, count) {
-    const now = Date.now();
-    const ranked = words
-      .map(word => ({ word, key: Math.random() ** (1 / weightOf(word, now)) }))
-      .sort((a, b) => b.key - a.key)
-      .map(item => item.word);
-
-    const used = new Set();
-    const first = [], rest = [];
-    for (const card of ranked) {
-      (used.has(baseIdOf(card)) ? rest : first).push(card);
-      used.add(baseIdOf(card));
-    }
-    return shuffle([...first, ...rest].slice(0, count));
-  }
-
-  // ---------- Tillstånd och hjälpfunktioner ----------
-  let mode, questions, index, score, results, answered, timer;
-  let sessionStart, sessionLogged = true, sessionLists = [];
-
-  const $ = id => document.getElementById(id);
-  const show = name => {
-    SCREENS.forEach(id => { $(id).hidden = id !== name; });
-    $('synonymTip').hidden = true; // tipset hör bara hemma i en pågående fråga
-    document.body.dataset.screen = name;
   };
-  const setMessage = text => { $('startMessage').textContent = text; };
-  const formatScore = n => n.toLocaleString('sv-SE');
 
-  const shuffle = array => {
-    const copy = [...array];
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
+  const impersonalRule = (swedish, finnish) => ({ prompts: f => [swedish(f)], label: swedish, answer: finnish });
+  const IMPERSONAL = {
+    present1sg: impersonalRule(f => `det ${f}`, f => f),
+    past3sg: impersonalRule(f => `det ${f}`, f => f),
+    perfectParticiple: impersonalRule(f => `det har ${f}`, f => `on ${f}`)
   };
-  const pick = (array, count) => shuffle(array).slice(0, count);
 
-  // ---------- Glosor ----------
-  // Glosorna läses från filerna i data/ (listade i data/files.js). De kan ligga i
-  // en enda fil eller vara uppdelade på flera, till exempel en per lärobok. Varje
-  // fil exporterar `vocabulary` (en lista med glosor). Vilken ordlista en glosa
-  // hör till bestäms alltid av dess `category`-fält, aldrig av vilken fil den
-  // ligger i. En fil som saknas eller har fel hoppas över så att resten fungerar.
+  // Synonymer: fält i finnish eller i glosan vars namn innehåller syn, alt,
+  // accept, also eller other
+  function synonymsOf(word) {
+    const found = [word.finnish, word].flatMap(source => Object.entries(source)
+      .filter(([key]) => /syn|alt|accept|also|other/i.test(key))
+      .flatMap(([, value]) => textsIn(value)));
+    return [...new Set(found)].filter(text => text !== word.finnish.main);
+  }
+
+  function baseCard(word) {
+    return {
+      id: idOf(word),
+      baseId: idOf(word),
+      category: listOf(word),
+      label: word.swedish.main,
+      prompts: [word.swedish.main],
+      answer: word.finnish.main,
+      synonyms: synonymsOf(word),
+      hidden: [],
+      requires: [],
+      caseSensitive: Boolean(word.finnish.caseSensitive ?? word.caseSensitive),
+      multipleChoice: word.multipleChoice ?? []
+    };
+  }
+
+  function formCards(word, verbsByFinnish) {
+    const rules = word.impersonal ? IMPERSONAL : PERSONAL;
+    const verbs = [word, ...synonymsOf(word).map(synonym => verbsByFinnish.get(synonym))];
+    const requires = [idOf(word)];
+    const cards = [];
+
+    for (const [form, rule] of Object.entries(rules)) {
+      const swedishForm = word.swedish.forms?.[form];
+      if (!swedishForm || !textsIn(word.forms?.[form]).length) continue; // formen saknas
+
+      // Glosans egna varianter först, sedan synonymverbens
+      const variants = [...new Set(verbs.flatMap(verb => textsIn(verb?.forms?.[form])))];
+      const [main, ...others] = variants;
+      const id = `${idOf(word)}:${form}`;
+
+      cards.push({
+        id,
+        baseId: idOf(word),
+        category: listOf(word),
+        label: rule.label(swedishForm),
+        prompts: rule.prompts(swedishForm),
+        answer: rule.answer(main),
+        synonyms: others.map(rule.answer),
+        hidden: rule.hidden ? variants.map(rule.hidden) : [],
+        requires: [...requires],
+        form,
+        swedishForm,
+        stem: textsIn(word.forms[form])[0], // glosans egen form, utan pronomen
+        toAnswer: rule.answer,
+        impersonal: Boolean(word.impersonal)
+      });
+      requires.push(id);
+    }
+    return cards;
+  }
+
   const loadErrors = [];
 
   async function loadVocabulary() {
@@ -833,23 +770,17 @@
 
     loaded.forEach((result, i) => {
       const file = files[i];
+      const list = result.value?.vocabulary;
 
-      if (result.status === 'rejected') {
-        loadErrors.push(file);
-        console.error(`Kunde inte läsa data/${file}:`, result.reason);
-        return;
-      }
-
-      const { vocabulary: list } = result.value;
       if (!Array.isArray(list)) {
         loadErrors.push(file);
-        console.error(`data/${file} exporterar ingen lista som heter "vocabulary".`);
+        console.error(`Kunde inte läsa en lista "vocabulary" från data/${file}.`, result.reason ?? '');
         return;
       }
 
       let missingCategory = 0;
       for (const word of list) {
-        // Samma id två gånger (även i olika filer) skulle dela framsteg mellan två glosor
+        // Samma id två gånger skulle dela framsteg mellan två glosor
         const id = idOf(word);
         if (seen.has(id)) console.warn(`Id "${id}" finns flera gånger (senast i data/${file}).`);
         seen.add(id);
@@ -857,7 +788,6 @@
         if (!String(word.category ?? '').trim()) missingCategory++;
         words.push(word);
       }
-
       if (missingCategory) {
         console.warn(`${missingCategory} glosor i data/${file} saknar category och hamnar i "Övrigt".`);
       }
@@ -867,269 +797,114 @@
   }
 
   const vocabulary = await loadVocabulary();
-
-  // ---------- Verbens böjningsformer ----------
-  // En glosa med `forms` (finska) och `swedish.forms` får ett eget kort per form,
-  // med egna framsteg under id:t "glosans id:formens namn", till exempel
-  // "att-vara:past3sg". En form som saknas på något av språken hoppas över.
-  //
-  // Synonymer: en form kan vara en lista, huvudsvaret först, till exempel
-  // past3sg: ['alkoi', 'aloitti']. Finns en synonym i finnish.synonyms som egen
-  // glosa med forms hämtas dess former automatiskt.
-  //
-  // Opersonliga verb (att regna) markeras med impersonal: true. Då frågas
-  // "det regnar / regnade / har regnat" och svaret har inget pronomen.
-  //
-  //   prompts: möjliga frågor på svenska (en slumpas fram varje gång)
-  //   answer:  rätt svar på finska
-  //   short:   godtas också men visas inte (i första person kan "minä" utelämnas)
-  const PERSONAL = {
-    present1sg: {
-      prompts: f => [`jag ${f}`], label: f => `jag ${f}`,
-      answer: f => `minä ${f}`, short: f => f
-    },
-    past3sg: {
-      prompts: f => [`han ${f}`, `hon ${f}`], label: f => `han/hon ${f}`,
-      answer: f => `hän ${f}`
-    },
-    perfectParticiple: {
-      prompts: f => [`jag har ${f}`], label: f => `jag har ${f}`,
-      answer: f => `minä olen ${f}`, short: f => `olen ${f}`
-    }
-  };
-
-  const impersonalRule = (sv, fi) => ({ prompts: f => [sv(f)], label: sv, answer: fi });
-  const IMPERSONAL = {
-    present1sg: impersonalRule(f => `det ${f}`, f => f),
-    past3sg: impersonalRule(f => `det ${f}`, f => f),
-    perfectParticiple: impersonalRule(f => `det har ${f}`, f => `on ${f}`)
-  };
-
   const verbsByFinnish = new Map(vocabulary.filter(w => w.forms).map(w => [w.finnish.main, w]));
-  const listed = value => [value ?? []].flat().filter(v => typeof v === 'string' && v.trim());
+  const cards = vocabulary.flatMap(word => [baseCard(word), ...formCards(word, verbsByFinnish)]);
 
-  // Alla godkända finska varianter av en form: glosans egna och synonymernas
-  function variantsOf(word, form) {
-    const synonyms = acceptedForms(word).slice(1);
-    return [...new Set([word, ...synonyms.map(s => verbsByFinnish.get(s))]
-      .flatMap(verb => listed(verb?.forms?.[form])))];
+  // Alla svar som visas som rätta
+  const shownAnswers = card => [...new Set([card.answer, ...card.synonyms])];
+  // Alla svar som godtas
+  const acceptedAnswers = card => [...shownAnswers(card), ...card.hidden];
+
+  // ---------- 4. Minnesmodell och urval ----------
+  // recall = sannolikheten att minnas just nu = 0,5 ^ (dagar sedan sist / stabilitet)
+  const recallProbability = (entry, now) =>
+    0.5 ** (Math.max(0, now - entry.lastSeen) / MS_PER_DAY / entry.stability);
+
+  // Som ovan, men ett felbesvarat ord hålls nere tills det besvaras rätt
+  function recallNow(entry, now) {
+    const r = recallProbability(entry, now);
+    return entry.failed ? Math.min(r, SRS.recallAfterLapse) : r;
   }
 
-  function formCards(word) {
-    const rules = word.impersonal ? IMPERSONAL : PERSONAL;
-    return Object.entries(rules).flatMap(([form, rule]) => {
-      const sv = word.swedish.forms?.[form];
-      const variants = variantsOf(word, form);
-      if (!sv || !listed(word.forms?.[form]).length) return [];
-      const [main, ...synonyms] = variants;
-      return [{
-        id: `${idOf(word)}:${form}`,
-        baseId: idOf(word),
-        form,
-        impersonal: Boolean(word.impersonal),
-        swedishForm: sv,
-        category: word.category,
-        swedish: { main: rule.label(sv) },
-        prompts: rule.prompts(sv),
-        finnish: { main: rule.answer(main), synonyms: synonyms.map(rule.answer) },
-        short: rule.short ? variants.map(rule.short) : [],
-        toAnswer: rule.answer
-      }];
-    });
-  }
+  const seenToday = (entry, now) => new Date(entry.lastSeen).toDateString() === new Date(now).toDateString();
 
-  // Allt som det sparas framsteg på: glosorna och verbens former
-  const cards = vocabulary.flatMap(word => [word, ...formCards(word)]);
-  const baseIdOf = card => card.baseId ?? idOf(card);
-
-  // ---------- Tema ----------
-  const root = document.documentElement;
-
-  function updateThemeLabel() {
-    $('themeToggle').setAttribute(
-      'aria-label',
-      root.dataset.theme === 'dark' ? 'Byt till ljust läge' : 'Byt till mörkt läge'
-    );
-  }
-
-  $('themeToggle').onclick = () => {
-    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-    try { localStorage.setItem('theme', root.dataset.theme); } catch {}
-    updateThemeLabel();
+  const isKnown = (card, now) => {
+    const entry = progress[card.id];
+    return Boolean(entry) && recallNow(entry, now) >= SRS.knownRecall;
   };
 
-  // ---------- Ljud ----------
-  const soundEnabled = () => root.dataset.sound !== 'off';
+  // Upplåst när alla tidigare former har besvarats rätt (eller nästan rätt) minst en gång
+  const isUnlocked = card => card.requires.every(id => progress[id]?.reps > 0);
 
-  const SOUNDS = Object.fromEntries(
-    ['correct', 'verycorrect', 'wrong'].map(name => [name, new Audio(`assets/sounds/${name}.mp3`)])
-  );
+  // Urvalsvikt: stiger jämnt (exponentiellt) när recall sjunker, utan gränser.
+  // 1 vid recall 1 och e^weightSteepness vid recall 0.
+  const weightFromRecall = r => Math.exp(SRS.weightSteepness * (1 - r));
 
-  // Spelar bara upp ljud om ljudet är påslaget. Saknas filen hoppas ljudet över.
-  function playSound(name) {
-    if (!soundEnabled()) return;
-    const sound = SOUNDS[name];
-    sound.currentTime = 0;
-    sound.play().catch(() => {});
+  function weightOf(card, now) {
+    const entry = progress[card.id];
+    if (!entry) return weightFromRecall(SRS.newRecall);
+    const weight = weightFromRecall(recallNow(entry, now));
+    return !entry.failed && seenToday(entry, now) ? weight * SRS.seenTodayFactor : weight;
   }
 
-  function updateSoundLabel() {
-    $('soundToggle').setAttribute('aria-label', soundEnabled() ? 'Stäng av ljud' : 'Slå på ljud');
-  }
-
-  $('soundToggle').onclick = () => {
-    root.dataset.sound = soundEnabled() ? 'off' : 'on';
-    try { localStorage.setItem('sound', root.dataset.sound); } catch {}
-    updateSoundLabel();
-  };
-
-  // ---------- Startsida: kategorier och spellägen ----------
-  // Ordlistan en glosa tillhör: alltid dess category ("Övrigt" om den saknas)
-  const listOf = word => String(word.category ?? '').trim() || 'Övrigt';
-  const checkboxes = () => [...document.querySelectorAll('#categoryList input')];
-  const selectedCategories = () => checkboxes().filter(c => c.checked).map(c => c.value);
-
-  // Elevens val av ordlistor sparas. Första gången (eller om inget sparat val
-  // längre finns) är bara den översta ordlistan markerad.
-  const SELECTION_KEY = 'selectedLists.fi';
-
-  function loadSelection() {
-    try {
-      const data = JSON.parse(localStorage.getItem(SELECTION_KEY));
-      return Array.isArray(data) ? data : [];
-    } catch { return []; }
-  }
-
-  function saveSelection() {
-    try { localStorage.setItem(SELECTION_KEY, JSON.stringify(selectedCategories())); } catch {}
-  }
-
-  function updateToggleLabel() {
-    $('toggleCategories').textContent =
-      checkboxes().every(c => c.checked) ? 'Avmarkera alla' : 'Markera alla';
-  }
-
-  function buildCategories() {
-    const counts = new Map();
-    vocabulary.forEach(word => {
-      counts.set(listOf(word), (counts.get(listOf(word)) || 0) + 1);
-    });
-
-    const saved = new Set(loadSelection());
-    const keys = [...counts.keys()];
-    const chosen = keys.some(key => saved.has(key)) ? saved : new Set(keys.slice(0, 1));
-
-    $('categoryList').replaceChildren(...[...counts].map(([category, count]) => {
-      const label = document.createElement('label');
-      label.className = 'wordlist';
-      label.innerHTML =
-        '<input type="checkbox"><span class="name"><span></span> <small></small></span>' +
-        '<span class="signals"><span class="signal" role="img"><i></i><i></i><i></i></span></span>';
-      label.querySelector('input').value = category;
-      label.querySelector('input').checked = chosen.has(category);
-      label.querySelector('.name span').textContent = category;
-      label.querySelector('.name small').textContent = `(${count})`;
-      return label;
-    }));
-
-    updateToggleLabel();
-    updateMemory();
-    updateTotalCount();
-    updateNotes();
-  }
-
-  // Medelvärdet av sannolikheten att minnas orden just nu (osedda ord räknas som 0)
-  function memoryOf(words, now) {
-    return words.reduce((sum, word) => {
-      const entry = progress[idOf(word)];
-      return sum + (entry ? recallNow(entry, now) : 0);
-    }, 0) / words.length;
-  }
-
-  // Räknar om minnesstapeln för varje ordlista (medelvärdet över orden av
-  // sannolikheten att minnas dem just nu, där osedda ord räknas som 0) och
-  // tänder 0–3 staplar
-  function updateMemory() {
+  // Viktat slumpurval utan återläggning (Efraimidis–Spirakis), i blandad ordning.
+  // Helst ett kort per verb, så att en fråga inte avslöjar svaret på en annan.
+  function pickForSession(pool, count) {
     const now = Date.now();
+    const ranked = pool
+      .map(card => ({ card, key: Math.random() ** (1 / weightOf(card, now)) }))
+      .sort((a, b) => b.key - a.key)
+      .map(item => item.card);
 
-    document.querySelectorAll('#categoryList .wordlist').forEach(label => {
-      const list = label.querySelector('input').value;
-      const words = cards.filter(word => listOf(word) === list);
-      const average = memoryOf(words, now);
-
-      const level = NOW_LEVELS.filter(limit => average >= limit).length;
-      const signal = label.querySelector('.signal');
-      signal.querySelectorAll('i').forEach((bar, i) => bar.classList.toggle('on', i < level));
-      signal.setAttribute('aria-label', `Minne: ${NOW_LABELS[level]}`);
-    });
+    const used = new Set();
+    const first = [], rest = [];
+    for (const card of ranked) {
+      (used.has(card.baseId) ? rest : first).push(card);
+      used.add(card.baseId);
+    }
+    return shuffle([...first, ...rest].slice(0, count));
   }
 
+  // Uppdaterar ett korts framsteg efter ett svar. points: 1, 0.5 eller 0.
+  //   rätt/nästan: S_ny = S × [1 + max(minGain, (G − 1)(1 − R))]
+  //   fel:         S_ny = max(minStability, S × lapseFactor)
+  function updateEntry(entry, points, mode, now) {
+    if (!entry) { // första mötet: fast startstabilitet
+      const stability =
+        points === 1 ? SRS.firstStability[mode] :
+        points === 0.5 ? SRS.firstAlmost : SRS.minStability;
+      const fresh = { stability, lastSeen: now, firstSeen: now, days: 1, reps: points ? 1 : 0, lapses: points ? 0 : 1 };
+      if (!points) fresh.failed = true;
+      return fresh;
+    }
 
-  // Antal ord i de markerade ordlistorna, visas efter rubriken "Ordlistor"
-  function updateTotalCount() {
-    const chosen = new Set(selectedCategories());
-    const total = vocabulary.filter(word => chosen.has(listOf(word))).length;
-    $('totalCount').textContent = `(${total} ord totalt)`;
+    if (points === 0) {
+      entry.stability = Math.max(SRS.minStability, entry.stability * SRS.lapseFactor);
+      entry.lapses++;
+      entry.failed = true;
+    } else {
+      // Ju mer som hunnit glömmas, desto större ökning
+      const r = recallProbability(entry, now);
+      const gain = points === 1 ? SRS.gain[mode] : SRS.almostGain;
+      const factor = 1 + Math.max(SRS.minGain, (gain - 1) * (1 - r));
+      entry.stability = Math.min(SRS.maxStability, entry.stability * factor);
+      entry.reps++;
+      delete entry.failed;
+    }
+    entry.days = (entry.days ?? 1) + (seenToday(entry, now) ? 0 : 1); // före lastSeen ändras
+    entry.lastSeen = now;
+    return entry;
   }
 
-  // Notis överst på startsidan: visas när alla ord i de markerade ordlistorna
-  // har setts och just nu har hög sannolikhet att kommas ihåg, och varje markerad
-  // ordlista dessutom har full minnesstapel (tre staplar). Om det finns
-  // ordlistor som inte är markerade föreslås en ny ordlista, annars att fortsätta öva.
-  function updateNotes() {
-    const chosen = selectedCategories();
-    const now = Date.now();
-    const fullBars = NOW_LEVELS[NOW_LEVELS.length - 1];
-
-    const allKnown = chosen.length > 0 && chosen.every(list => {
-      const words = cards.filter(word => listOf(word) === list);
-      return words.every(word => statusOf(word, now) === 'known') && memoryOf(words, now) >= fullBars;
-    });
-    const hasOtherLists = checkboxes().some(c => !c.checked);
-
-    $('restNote').hidden = !allKnown;
-    $('restNote').textContent =
-      'Du kan orden i de valda ordlistorna bra just nu. Kom tillbaka en annan dag för att befästa dem, ' +
-      (hasOtherLists ? 'eller välj en ny ordlista.' : 'eller fortsätt öva om du vill.');
+  function logStability(id, before, after, points, mode, now) {
+    const f = n => n.toLocaleString('sv-SE', { maximumFractionDigits: 2 });
+    const change = before
+      ? `sannolikhet att minnas ${Math.round(recallProbability(before, now) * 100)} % · ` +
+        `stabilitet ${f(before.stability)} → ${f(after.stability)} dagar (×${f(after.stability / before.stability)})`
+      : `nytt ord · stabilitet → ${f(after.stability)} dagar`;
+    console.log(`[${id}] · ${mode} · ${LABELS[STATUS[points]]} · ${change}`);
   }
 
-  function buildModes() {
-    $('modeList').replaceChildren(...MODES.map(({ id, name, desc, level }) => {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'mode';
-      button.innerHTML =
-        '<svg class="play" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path d="M9.5 7.2v9.6l8-4.8z"/></svg>' +
-        `<span><strong>${name}</strong><em>${desc}</em></span><small>${level}</small>`;
-      button.onclick = () => startSession(id);
-      return button;
-    }));
-  }
-
-  $('categoryList').onchange = () => { saveSelection(); setMessage(''); updateToggleLabel(); updateTotalCount(); updateNotes(); };
-
-  $('toggleCategories').onclick = () => {
-    const check = !checkboxes().every(c => c.checked);
-    checkboxes().forEach(c => { c.checked = check; });
-    saveSelection();
-    setMessage('');
-    updateToggleLabel();
-    updateTotalCount();
-    updateNotes();
-  };
-
-  // ---------- Bedömning av skrivna svar ----------
-  // Gemener, enhetliga apostrofer (vaa'an) och utan skiljetecken sist. NFC gör att
-  // ä och ö jämförs lika oavsett hur tangentbordet har kodat dem.
-  // Med keepCase = true behålls versaler och gemener (för caseSensitive-glosor).
+  // ---------- 5. Bedömning ----------
+  // Gemener, enhetliga apostrofer (vaa'an), inga skiljetecken sist. NFC gör att
+  // ä och ö jämförs lika oavsett tangentbord.
   function normalize(text, keepCase = false) {
     const clean = text.normalize('NFC').trim();
     return (keepCase ? clean : clean.toLowerCase())
       .replace(/[’‘`´]/g, "'").replace(/[.!?,;]+$/, '').split(/\s+/).join(' ');
   }
 
-  // Redigeringsavstånd (Damerau-Levenshtein): minsta antal infogningar,
-  // borttagningar, ersättningar och ombytta grannbokstäver mellan a och b.
+  // Redigeringsavstånd (Damerau-Levenshtein)
   function editDistance(a, b) {
     const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
     for (let j = 1; j <= b.length; j++) d[0][j] = j;
@@ -1149,46 +924,29 @@
     return d[a.length][b.length];
   }
 
-  // Korta ord tillåts inga stavfel, eftersom ett litet fel då ofta blir ett annat ord
+  // Korta ord tillåts inga stavfel, eftersom felet då ofta blir ett annat ord
   const allowedTypos = length => (length <= 4 ? 0 : length <= 8 ? 1 : 2);
 
-  // Huvudsvaret plus synonymer/alternativ: fält vars namn innehåller syn, alt,
-  // accept, also eller other, i finnish-objektet och i själva glosobjektet.
-  // multipleChoice (felaktiga alternativ) används aldrig.
-  function acceptedForms(word) {
-    const forms = [word.finnish.main];
-    for (const source of [word.finnish, word]) {
-      for (const [key, value] of Object.entries(source)) {
-        if (/syn|alt|accept|also|other/i.test(key)) {
-          forms.push(...[value].flat().filter(v => typeof v === 'string' && v.trim()));
-        }
-      }
-    }
-    return [...new Set(forms)];
-  }
+  // Returnerar { points, match }: 1 = rätt, 0.5 = nästan rätt, 0 = fel
+  const gradeTyped = (typed, card) => (card.form ? gradeForm(typed, card) : gradeWord(typed, card));
 
-  // Poäng: 1 = rätt, 0.5 = nästan rätt (stavfel, eller bara fel versaler för
-  // caseSensitive-glosor), 0 = fel. Ä och ö är egna bokstäver, så a i stället
-  // för ä räknas som ett stavfel.
-  function gradeTyped(typed, word) {
-    if (word.baseId !== undefined) return gradeVerbForm(typed, word);
-
-    const caseSensitive = Boolean(word.finnish.caseSensitive ?? word.caseSensitive);
+  // Grundord: små stavfel, eller fel versaler i caseSensitive-glosor, är nästan rätt
+  function gradeWord(typed, card) {
     const typedNorm = normalize(typed);
     let best = null;
     let caseOnly = null;
 
-    for (const form of acceptedForms(word)) {
-      const formNorm = normalize(form);
-      const distance = editDistance(typedNorm, formNorm);
+    for (const answer of shownAnswers(card)) {
+      const answerNorm = normalize(answer);
+      const distance = editDistance(typedNorm, answerNorm);
 
       if (distance === 0) {
-        if (!caseSensitive || normalize(typed, true) === normalize(form, true)) {
-          return { points: 1, match: form };
+        if (!card.caseSensitive || normalize(typed, true) === normalize(answer, true)) {
+          return { points: 1, match: answer };
         }
-        caseOnly ??= { match: form };
-      } else if (distance <= allowedTypos(formNorm.length) && (!best || distance < best.distance)) {
-        best = { distance, match: form };
+        caseOnly ??= { match: answer };
+      } else if (distance <= allowedTypos(answerNorm.length) && (!best || distance < best.distance)) {
+        best = { distance, match: answer };
       }
     }
 
@@ -1196,127 +954,271 @@
     return { points: almost ? 0.5 : 0, match: almost?.match };
   }
 
-  // Böjningsformer bedöms strängare, eftersom en enda bokstav ofta byter tempus
-  // eller person (olen / olin). Bara prickarna över ä och ö ger "nästan rätt".
-  function gradeVerbForm(typed, card) {
-    const withoutDots = text => text.replace(/ä/g, 'a').replace(/ö/g, 'o');
-    const typedNorm = normalize(typed);
-    const forms = [...acceptedForms(card), ...card.short];
+  // Böjningsformer: strängare, eftersom en bokstav ofta byter tempus eller person
+  // (olen / olin). Bara glömda prickar på ä och ö är nästan rätt.
+  function gradeForm(typed, card) {
+    const withoutDots = text => normalize(text).replace(/ä/g, 'a').replace(/ö/g, 'o');
+    const answers = acceptedAnswers(card);
 
-    const exact = forms.find(form => normalize(form) === typedNorm);
+    const exact = answers.find(answer => normalize(answer) === normalize(typed));
     if (exact) return { points: 1, match: exact };
 
-    const near = forms.find(form => withoutDots(normalize(form)) === withoutDots(typedNorm));
+    const near = answers.find(answer => withoutDots(answer) === withoutDots(typed));
     return { points: near ? 0.5 : 0, match: near };
   }
 
-  // ---------- Förhörets gång ----------
-  // Distraktorer för en böjningsform: samma form av andra verb, med samma
-  // pronomen som rätt svar. Verb med samma svenska form hoppas över, eftersom
-  // deras svar också skulle kunna vara rätt. Opersonliga verb används inte som
-  // alternativ till personliga ("hän satoi"). Presens av ett opersonligt verb
-  // kan inte jämföras med andra verbs jag-form, så där tas i första hand andra
-  // opersonliga verb och sedan verbets egna övriga former.
+  // Felaktiga alternativ i Igenkänning. Grundord: glosans multipleChoice.
+  function distractorsFor(card) {
+    if (card.form) return formDistractors(card);
+    if (!RECOGNITION_ACCEPTS_SYNONYMS) return card.multipleChoice;
+    const accepted = new Set(shownAnswers(card));
+    return card.multipleChoice.filter(option => !accepted.has(option));
+  }
+
+  // Former: samma form av andra verb, så att pronomenet är detsamma.
+  // - Verb med samma svenska form hoppas över (deras svar kan också vara rätt).
+  // - Personliga verb får inte opersonliga som alternativ ("hän satoi").
+  // - Opersonliga får alla verbs former, utan pronomen.
+  // - "det regnar" jämförs bara med opersonliga verb, eftersom andra verbs presens
+  //   är jag-former. Finns för få används verbets egna övriga former.
   function formDistractors(card) {
-    const accepted = new Set([...acceptedForms(card), ...card.short]);
     const impersonalPresent = card.impersonal && card.form === 'present1sg';
-    const others = cards.filter(other =>
-      other.form === card.form && other.baseId !== card.baseId && other.swedishForm !== card.swedishForm &&
-      (card.impersonal ? !impersonalPresent || other.impersonal : !other.impersonal)
-    );
-    const options = others.map(other => {
-      const raw = vocabulary.find(w => idOf(w) === other.baseId).forms[card.form];
-      return card.toAnswer(listed(raw)[0]);
-    });
+    const options = cards
+      .filter(other =>
+        other.form === card.form && other.baseId !== card.baseId && other.swedishForm !== card.swedishForm &&
+        (card.impersonal ? !impersonalPresent || other.impersonal : !other.impersonal))
+      .map(other => card.toAnswer(other.stem));
+
     if (impersonalPresent && options.length < 2) {
       options.push(...cards
         .filter(other => other.baseId === card.baseId && other.form && other.form !== card.form)
-        .map(other => other.finnish.main));
+        .map(other => other.answer));
     }
+    const accepted = new Set(acceptedAnswers(card));
     return [...new Set(options)].filter(option => !accepted.has(option));
   }
 
-  // Felaktiga alternativ för Igenkänning. Med synonymer påslaget tas alla
-  // godkända former bort, så att ett rätt svar aldrig visas som fel alternativ.
-  function distractorsFor(word) {
-    if (word.baseId !== undefined) return formDistractors(word);
-    const wrong = word.multipleChoice || [];
-    if (!RECOGNITION_ACCEPTS_SYNONYMS) return wrong;
-    const accepted = new Set(acceptedForms(word));
-    return wrong.filter(option => !accepted.has(option));
+  // ---------- 6. Gränssnitt ----------
+  const $ = id => document.getElementById(id);
+  const root = document.documentElement;
+
+  const shuffle = array => {
+    const copy = [...array];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy;
+  };
+  const pick = (array, count) => shuffle(array).slice(0, count);
+
+  function show(screen) {
+    SCREENS.forEach(id => { $(id).hidden = id !== screen; });
+    $('synonymTip').hidden = true; // tipset hör bara till en pågående fråga
+    document.body.dataset.screen = screen;
   }
 
-  function startSession(selectedMode) {
+  const setMessage = text => { $('startMessage').textContent = text; };
+
+  function updateThemeLabel() {
+    $('themeToggle').setAttribute('aria-label',
+      root.dataset.theme === 'dark' ? 'Byt till ljust läge' : 'Byt till mörkt läge');
+  }
+
+  function toggleTheme() {
+    root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    writeText('theme', root.dataset.theme);
+    updateThemeLabel();
+  }
+
+  const soundEnabled = () => root.dataset.sound !== 'off';
+  const SOUNDS = Object.fromEntries(
+    ['correct', 'verycorrect', 'wrong'].map(name => [name, new Audio(`assets/sounds/${name}.mp3`)])
+  );
+
+  // Saknas ljudfilen hoppas ljudet över
+  function playSound(name) {
+    if (!soundEnabled()) return;
+    SOUNDS[name].currentTime = 0;
+    SOUNDS[name].play().catch(() => {});
+  }
+
+  function updateSoundLabel() {
+    $('soundToggle').setAttribute('aria-label', soundEnabled() ? 'Stäng av ljud' : 'Slå på ljud');
+  }
+
+  function toggleSound() {
+    root.dataset.sound = soundEnabled() ? 'off' : 'on';
+    writeText('sound', root.dataset.sound);
+    updateSoundLabel();
+  }
+
+  // ---------- 7. Startsida ----------
+  const checkboxes = () => [...document.querySelectorAll('#categoryList input')];
+  const selectedLists = () => checkboxes().filter(c => c.checked).map(c => c.value);
+  const cardsIn = list => cards.filter(card => card.category === list);
+
+  function buildCategories() {
+    const counts = new Map();
+    for (const word of vocabulary) counts.set(listOf(word), (counts.get(listOf(word)) || 0) + 1);
+
+    // Första gången (eller om sparade listor inte finns) markeras bara den översta
+    const saved = new Set(readArray(KEYS.lists));
+    const names = [...counts.keys()];
+    const chosen = names.some(name => saved.has(name)) ? saved : new Set(names.slice(0, 1));
+
+    $('categoryList').replaceChildren(...[...counts].map(([list, count]) => {
+      const label = document.createElement('label');
+      label.className = 'wordlist';
+      label.innerHTML =
+        '<input type="checkbox"><span class="name"><span></span> <small></small></span>' +
+        '<span class="signals"><span class="signal" role="img"><i></i><i></i><i></i></span></span>';
+      label.querySelector('input').value = list;
+      label.querySelector('input').checked = chosen.has(list);
+      label.querySelector('.name span').textContent = list;
+      label.querySelector('.name small').textContent = `(${count})`;
+      return label;
+    }));
+  }
+
+  // Medelvärdet av recall; osedda (även låsta) kort räknas som 0
+  const memoryOf = (list, now) => list.reduce((sum, card) => {
+    const entry = progress[card.id];
+    return sum + (entry ? recallNow(entry, now) : 0);
+  }, 0) / list.length;
+
+  function updateMemoryBars() {
+    const now = Date.now();
+    document.querySelectorAll('#categoryList .wordlist').forEach(label => {
+      const average = memoryOf(cardsIn(label.querySelector('input').value), now);
+      const level = BAR_LEVELS.filter(limit => average >= limit).length;
+      const signal = label.querySelector('.signal');
+      signal.querySelectorAll('i').forEach((bar, i) => bar.classList.toggle('on', i < level));
+      signal.setAttribute('aria-label', `Minne: ${BAR_LABELS[level]}`);
+    });
+  }
+
+  // Notisen visas när varje markerad ordlista har tre staplar och alla kort kan just nu
+  function updateRestNote() {
+    const now = Date.now();
+    const chosen = selectedLists();
+    const allKnown = chosen.length > 0 && chosen.every(list => {
+      const listCards = cardsIn(list);
+      return listCards.every(card => isKnown(card, now)) && memoryOf(listCards, now) >= BAR_LEVELS.at(-1);
+    });
+    const hasOtherLists = checkboxes().some(c => !c.checked);
+
+    $('restNote').hidden = !allKnown;
+    $('restNote').textContent =
+      'Du kan orden i de valda ordlistorna bra just nu. Kom tillbaka en annan dag för att befästa dem, ' +
+      (hasOtherLists ? 'eller välj en ny ordlista.' : 'eller fortsätt öva om du vill.');
+  }
+
+  // Allt på startsidan som beror på vilka ordlistor som är markerade
+  function updateSelectionInfo() {
+    const chosen = new Set(selectedLists());
+    const total = vocabulary.filter(word => chosen.has(listOf(word))).length;
+    $('totalCount').textContent = `(${total} ord totalt)`;
+    $('toggleCategories').textContent = checkboxes().every(c => c.checked) ? 'Avmarkera alla' : 'Markera alla';
+    updateRestNote();
+  }
+
+  function onSelectionChanged() {
+    writeJson(KEYS.lists, selectedLists());
+    setMessage('');
+    updateSelectionInfo();
+  }
+
+  function toggleAllLists() {
+    const check = !checkboxes().every(c => c.checked);
+    checkboxes().forEach(c => { c.checked = check; });
+    onSelectionChanged();
+  }
+
+  function buildModes() {
+    $('modeList').replaceChildren(...MODES.map(({ id, name, desc, level }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mode';
+      button.innerHTML =
+        '<svg class="play" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12"/><path d="M9.5 7.2v9.6l8-4.8z"/></svg>' +
+        `<span><strong>${name}</strong><em>${desc}</em></span><small>${level}</small>`;
+      button.onclick = () => startSession(id);
+      return button;
+    }));
+  }
+
+  // ---------- 8. Förhör ----------
+  let session = null; // { mode, lists, questions, index, results, answered, start, logged }
+  let timer;
+
+  const currentQuestion = () => session.questions[session.index];
+  const scoreOf = results => results.reduce((sum, result) => sum + result.points, 0);
+
+  function makeQuestion(card, mode, now) {
+    // En synonym kan vara rätt alternativ, men bara för ord som sitter ordentligt
+    const useSynonym = mode === 'recognition' && RECOGNITION_ACCEPTS_SYNONYMS &&
+      isKnown(card, now) && progress[card.id].stability > SRS.synonymMinStability;
+    const correctAnswer = useSynonym ? pick(shownAnswers(card), 1)[0] : card.answer;
+
+    return {
+      card,
+      prompt: pick(card.prompts, 1)[0],
+      correctAnswer,
+      options: mode === 'recognition' ? shuffle([correctAnswer, ...pick(distractorsFor(card), 2)]) : null
+    };
+  }
+
+  function startSession(mode) {
     clearTimeout(timer);
 
-    const chosen = new Set(selectedCategories());
-    if (!chosen.size) return setMessage('Välj minst en ordlista.');
+    const lists = selectedLists();
+    if (!lists.length) return setMessage('Välj minst en ordlista.');
 
-    // I Igenkänning kräver en form minst två andra verb att ta alternativ från
-    const pool = cards.filter(word => chosen.has(listOf(word)) &&
-      (selectedMode !== 'recognition' || word.baseId === undefined || formDistractors(word).length >= 2));
-    if (pool.length < SESSION_LENGTH) {
+    // I Igenkänning kräver en form minst två alternativ från andra verb
+    const usable = cards.filter(card => lists.includes(card.category) &&
+      (mode !== 'recognition' || !card.form || formDistractors(card).length >= 2));
+    // Låsta kort räknas här, annars kunde en liten verblista aldrig komma igång
+    if (usable.length < SESSION_LENGTH) {
       return setMessage(
-        `Det finns bara ${pool.length} ord i de valda ordlistorna. Välj fler ordlistor (minst ${SESSION_LENGTH} ord behövs).`
+        `Det finns bara ${usable.length} ord i de valda ordlistorna. Välj fler ordlistor (minst ${SESSION_LENGTH} ord behövs).`
       );
     }
 
-    // Viktat slumpurval: ord som bör repeteras väger mest
-    const words = pickForSession(pool, SESSION_LENGTH);
-    const incomplete = selectedMode === 'recognition' &&
-      words.find(word => distractorsFor(word).length < 2);
+    const picked = pickForSession(usable.filter(isUnlocked), SESSION_LENGTH);
+    const incomplete = mode === 'recognition' && picked.find(card => distractorsFor(card).length < 2);
     if (incomplete) {
-      return setMessage(`Glosan "${incomplete.swedish.main}" behöver minst två svarsalternativ i multipleChoice.`);
+      return setMessage(`Glosan "${incomplete.label}" behöver minst två svarsalternativ i multipleChoice.`);
     }
 
     setMessage('');
-    mode = selectedMode;
-    document.body.dataset.mode = mode;
     const now = Date.now();
-    questions = words.map(word => {
-      // Med synonymer påslaget visas en slumpad godkänd form som rätt alternativ,
-      // men bara för ord som eleven redan kan (se showsSynonyms)
-      const correctAnswer = mode === 'recognition' && RECOGNITION_ACCEPTS_SYNONYMS && showsSynonyms(word, now)
-        ? pick(acceptedForms(word), 1)[0]
-        : word.finnish.main;
-      return {
-        word,
-        prompt: word.prompts ? pick(word.prompts, 1)[0] : word.swedish.main,
-        correctAnswer,
-        options: mode === 'recognition'
-          ? shuffle([correctAnswer, ...pick(distractorsFor(word), 2)])
-          : null
-      };
-    });
-    index = 0;
-    score = 0;
-    results = [];
-    sessionStart = Date.now();
-    sessionLogged = false;
-    sessionLists = [...chosen];
+    session = {
+      mode,
+      lists,
+      questions: picked.map(card => makeQuestion(card, mode, now)),
+      index: 0,
+      results: [],
+      answered: false,
+      start: now,
+      logged: false
+    };
+    document.body.dataset.mode = mode;
 
-    // En historikpost för förhöret gör att webbläsarens bakåtknapp och svepgest
-    // tar eleven tillbaka till startsidan i stället för ut ur appen
+    // Historikposten gör att bakåtknappen går till startsidan, inte ut ur appen
     try { history.pushState({ session: true }, ''); } catch {}
 
     show('quizScreen');
     showQuestion();
   }
 
-  function backToMenu() {
-    clearTimeout(timer);
-    if (!$('quizScreen').hidden) logSession(false); // avbrutet förhör
-    updateMemory();
-    updateNotes();
-    show('startScreen');
-  }
-
   function showQuestion() {
-    answered = false;
-    const question = questions[index];
+    const { mode, index, questions } = session;
+    const question = currentQuestion();
+    session.answered = false;
 
-    $('counter').textContent = `Fråga ${index + 1} av ${SESSION_LENGTH}`;
-    $('barFill').style.width = `${(index / SESSION_LENGTH) * 100}%`;
+    $('counter').textContent = `Fråga ${index + 1} av ${questions.length}`;
+    $('barFill').style.width = `${(index / questions.length) * 100}%`;
     $('word').textContent = question.prompt;
     $('synonymTip').hidden = true;
 
@@ -1324,58 +1226,72 @@
     ({ recognition: renderRecognition, recall: renderRecall, production: renderProduction })[mode](question);
   }
 
-  // Registrerar svaret och går vidare efter en paus. wait = true ger standardpaus
-  // (kort vid rätt, längre annars), ett tal ger en egen paus i millisekunder.
+  // Registrerar svaret och går vidare efter en paus.
   // Returnerar false om frågan redan var besvarad.
-  function submit(points, wait = true) {
-    if (answered) return false;
-    answered = true;
-    score += points;
-    const delay = wait === true ? (points === 1 ? DELAY_CORRECT : DELAY_OTHER) : wait;
+  function submit(points, delay = points === 1 ? DELAY.correct : DELAY.other) {
+    if (session.answered) return false;
+    session.answered = true;
 
-    // Uppdatera minnesmodellen och spara direkt, så inget går förlorat om
-    // eleven stänger fliken mitt i ett förhör
-    const id = idOf(questions[index].word);
+    // Sparas direkt, så inget går förlorat om fliken stängs mitt i förhöret
+    const { card, prompt, correctAnswer } = currentQuestion();
     const now = Date.now();
-    const before = progress[id] ? { ...progress[id] } : null;
-    progress[id] = updateEntry(progress[id], points, mode, now);
-    if (LOG_STABILITY) logStability(id, before, progress[id], points, mode, now);
+    const before = progress[card.id] ? { ...progress[card.id] } : null;
+    progress[card.id] = updateEntry(progress[card.id], points, session.mode, now);
+    if (LOG_STABILITY) logStability(card.id, before, progress[card.id], points, session.mode, now);
     saveProgress();
 
     playSound(points === 1 ? 'correct' : 'wrong');
-
-    results.push({
-      swedish: questions[index].prompt,
-      correctAnswer: questions[index].correctAnswer,
-      points
-    });
-
+    session.results.push({ prompt, correctAnswer, points });
     timer = setTimeout(next, delay);
     return true;
   }
 
   function next() {
-    if (++index < SESSION_LENGTH) showQuestion();
+    if (++session.index < session.questions.length) showQuestion();
     else showResults();
   }
 
-  // ---------- Igenkänning ----------
-  // Tips om synonymer: visas under svarsalternativen första gången en synonym
-  // är det rätta alternativet, och på nytt om det gått mer än
-  // SYNONYM_TIP_REPEAT_DAYS dagar sedan det senast visades. Tidpunkten sparas
-  // också i minnet, så att tipset inte upprepas om lagringen inte fungerar.
-  let synonymTipShownAt = 0;
-  try { synonymTipShownAt = Number(localStorage.getItem(SYNONYM_TIP_KEY)) || 0; } catch {}
+  // Förhörslogg: en rad per förhör med minst ett svar, även avbrutna
+  function logSession(completed) {
+    if (!session || session.logged || !session.results.length) return;
+    session.logged = true;
+    const rows = readArray(KEYS.sessions);
+    rows.push({
+      start: session.start,
+      end: Date.now(),
+      mode: session.mode,
+      lists: session.lists,
+      answered: session.results.length,
+      score: scoreOf(session.results),
+      length: session.questions.length,
+      completed
+    });
+    writeJson(KEYS.sessions, rows.slice(-MAX_LOGGED_SESSIONS));
+  }
 
-  function maybeShowSynonymTip(question) {
-    if (question.correctAnswer === question.word.finnish.main) return;
+  function backToMenu() {
+    clearTimeout(timer);
+    if (!$('quizScreen').hidden) logSession(false); // avbrutet förhör
+    updateMemoryBars();
+    updateRestNote();
+    show('startScreen');
+  }
 
+  // Knapparna går bakåt i historiken, så att förhörets historikpost tas bort
+  const leaveSession = () => (history.state?.session ? history.back() : backToMenu());
+
+  // --- Igenkänning ---
+  let synonymTipShownAt = Number(readText(KEYS.synonymTip)) || 0;
+
+  // Tips första gången en synonym är rätt svar, och igen efter några dagar
+  function maybeShowSynonymTip({ card, correctAnswer }) {
     const now = Date.now();
+    if (correctAnswer === card.answer) return;
     if (synonymTipShownAt && now - synonymTipShownAt <= SYNONYM_TIP_REPEAT_DAYS * MS_PER_DAY) return;
 
     $('synonymTip').hidden = false;
     synonymTipShownAt = now;
-    try { localStorage.setItem(SYNONYM_TIP_KEY, String(now)); } catch {}
+    writeText(KEYS.synonymTip, String(now));
   }
 
   function renderRecognition(question) {
@@ -1392,8 +1308,8 @@
   }
 
   function chooseOption(choice) {
-    const { correctAnswer, word } = questions[index];
-    const accepted = RECOGNITION_ACCEPTS_SYNONYMS ? [...acceptedForms(word), ...(word.short ?? [])] : [correctAnswer];
+    const { card, correctAnswer } = currentQuestion();
+    const accepted = RECOGNITION_ACCEPTS_SYNONYMS ? acceptedAnswers(card) : [correctAnswer];
     if (!submit(accepted.includes(choice) ? 1 : 0)) return;
 
     document.querySelectorAll('.option').forEach(button => {
@@ -1404,15 +1320,13 @@
     });
   }
 
-  // ---------- Återkallning ----------
+  // --- Återkallning ---
   const setRevealed = shown => $('recall').toggleAttribute('data-revealed', shown);
+  const isRevealed = () => $('recall').hasAttribute('data-revealed');
 
-  function renderRecall(question) {
-    $('revealed').textContent = question.correctAnswer;
-
-    // Synonymer och alternativ (allt som godtas utom huvudsvaret)
-    const alternatives = acceptedForms(question.word).filter(form => form !== question.correctAnswer);
-    $('alternatives').textContent = alternatives.length ? alternatives.join(' · ') : '';
+  function renderRecall({ card, correctAnswer }) {
+    $('revealed').textContent = correctAnswer;
+    $('alternatives').textContent = shownAnswers(card).filter(answer => answer !== correctAnswer).join(' · ');
     setRevealed(false);
     for (const id of ['gradeRight', 'gradeWrong']) {
       $(id).disabled = false;
@@ -1421,17 +1335,16 @@
     $('revealButton').focus();
   }
 
-  // Självbedömning: markerar valet och väntar en kort stund innan nästa fråga
+  // Självbedömning
   function grade(points) {
-    if (!submit(points, DELAY_RECALL)) return;
+    if (!submit(points, DELAY.recall)) return;
     $('gradeRight').disabled = $('gradeWrong').disabled = true;
     $(points === 1 ? 'gradeRight' : 'gradeWrong').classList.add('chosen');
   }
 
-  // ---------- Produktion ----------
-  // Textrutan stängs aldrig av eller görs skrivskyddad efter svaret: då försvinner
-  // knappsatsen på telefoner, och Chrome tillåter inte att den öppnas igen utan
-  // ett tryck. I stället låses innehållet (se händelserna längst ner).
+  // --- Produktion ---
+  // Textrutan stängs aldrig av efter svaret: då försvinner knappsatsen på
+  // telefoner. I stället återställs innehållet (se händelserna nedan).
   let lockedAnswer = '';
 
   function renderProduction() {
@@ -1446,31 +1359,30 @@
 
   function checkTyped() {
     const input = $('answerInput');
-    if (answered || !normalize(input.value)) return;
+    if (session.answered || !normalize(input.value)) return;
 
-    const question = questions[index];
-    const { points, match } = gradeTyped(input.value, question.word);
-    submit(points, points === 0 ? DELAY_TYPED_WRONG : true);
+    const { card, correctAnswer } = currentQuestion();
+    const { points, match } = gradeTyped(input.value, card);
+    submit(points, points === 0 ? DELAY.typedWrong : undefined);
 
     const status = STATUS[points];
     lockedAnswer = input.value;
     input.classList.add(status);
     $('submitButton').disabled = true;
     $('feedback').className = `feedback ${status}`;
-    $('feedback').textContent =
-      points === 0.5 ? `${match}` :
-      points === 0 ? `${question.correctAnswer}` : '';
+    $('feedback').textContent = points === 0.5 ? match : points === 0 ? correctAnswer : '';
   }
 
-  // ---------- Resultat ----------
+  // ---------- 9. Resultat och export ----------
   function showResults() {
     logSession(true);
     show('resultsScreen');
     playSound('verycorrect');
 
-    $('finalScore').textContent = `${formatScore(score)}/${SESSION_LENGTH}`;
+    const { results } = session;
+    $('finalScore').textContent = `${scoreOf(results).toLocaleString('sv-SE')}/${results.length}`;
 
-    $('resultList').replaceChildren(...results.map(({ swedish, correctAnswer, points }) => {
+    $('resultList').replaceChildren(...results.map(({ prompt, correctAnswer, points }) => {
       const status = STATUS[points];
       const row = document.createElement('div');
       row.className = `result-row ${status}`;
@@ -1478,37 +1390,26 @@
       const answer = document.createElement('span');
       answer.lang = 'fi';
       answer.textContent = correctAnswer;
-      row.firstChild.append(`${swedish} – `, answer);
+      row.firstChild.append(`${prompt} – `, answer);
 
-      // Symbol så att resultatet inte bara förmedlas med färg
+      // Symbol, så att resultatet inte bara förmedlas med färg
       row.lastChild.textContent = MARKS[status];
       row.lastChild.setAttribute('aria-label', LABELS[status]);
       return row;
     }));
   }
 
-  // ---------- Export av data ----------
-  // Två CSV-filer som laddas ner med varsin knapp; inget visas i appen. Båda har
-  // deltagar-ID och appversion i varje rad, och tider i UTC.
-  const PARTICIPANT_KEY = 'participantId.fi';
-
-  try { $('participantId').value = localStorage.getItem(PARTICIPANT_KEY) ?? ''; } catch {}
-  $('participantId').oninput = () => {
-    try { localStorage.setItem(PARTICIPANT_KEY, $('participantId').value.trim()); } catch {}
-  };
-
+  // Två CSV-filer med deltagar-ID och appversion på varje rad. Tider i UTC.
   const participant = () => $('participantId').value.trim();
   const isoOrEmpty = ms => (Number.isFinite(ms) ? new Date(ms).toISOString() : '');
 
-  // CSV med kommatecken som skiljetecken och punkt som decimaltecken.
-  // BOM först så att Excel läser å, ä och ö rätt.
+  // BOM först så att Excel läser å, ä och ö rätt
   const toCsv = lines => {
     const cell = value => `"${String(value).replace(/"/g, '""')}"`;
     return '\uFEFF' + lines.map(line => line.map(cell).join(',')).join('\n');
   };
 
   function downloadCsv(text, name) {
-    // Deltagar-ID i filnamnet gör det lätt att hålla ihop filer från flera elever
     const suffix = participant().replace(/[^\w-]+/g, '_');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
@@ -1518,33 +1419,29 @@
     URL.revokeObjectURL(url);
   }
 
-  // Ord: stabilitet (dagar tills sannolikheten att minnas är 50 %), repetitioner
-  // (rätta svar), misstag (fel svar), första/senaste mötet och antal övningsdagar.
-  // Sorterat efter stabilitet, högst först.
+  // En rad per övat kort, högst stabilitet först
   function wordsCsv() {
     const lines = [['participant_id', 'app_version', 'word_id', 'swedish', 'finnish', 'word_list',
       'stability_days', 'reps', 'lapses', 'first_seen_utc', 'last_seen_utc', 'practice_days']];
 
     cards
-      .flatMap(word => {
-        const entry = progress[idOf(word)];
-        return entry ? [{ word, entry }] : [];
-      })
-      .sort((a, b) => b.entry.stability - a.entry.stability)
-      .forEach(({ word, entry }) => {
-        lines.push([participant(), APP_VERSION, idOf(word), word.swedish.main, word.finnish.main, listOf(word),
+      .filter(card => progress[card.id])
+      .sort((a, b) => progress[b.id].stability - progress[a.id].stability)
+      .forEach(card => {
+        const entry = progress[card.id];
+        lines.push([participant(), APP_VERSION, card.id, card.label, card.answer, card.category,
           Math.round(entry.stability * 100) / 100, entry.reps ?? 0, entry.lapses ?? 0,
           isoOrEmpty(entry.firstSeen), isoOrEmpty(entry.lastSeen), entry.days ?? '']);
       });
     return toCsv(lines);
   }
 
-  // Förhör: en rad per förhör (även avbrutna), äldsta först
+  // En rad per förhör, äldsta först
   function sessionsCsv() {
     const lines = [['participant_id', 'app_version', 'start_utc', 'end_utc', 'duration_s', 'mode',
       'word_lists', 'answered', 'score', 'session_length', 'completed']];
 
-    for (const row of loadSessions().sort((a, b) => a.start - b.start)) {
+    for (const row of readArray(KEYS.sessions).sort((a, b) => a.start - b.start)) {
       lines.push([participant(), APP_VERSION, isoOrEmpty(row.start), isoOrEmpty(row.end),
         Math.round((row.end - row.start) / 1000), row.mode, (row.lists ?? []).join(' | '),
         row.answered, row.score, row.length, row.completed ? 1 : 0]);
@@ -1552,83 +1449,74 @@
     return toCsv(lines);
   }
 
-  $('exportWords').onclick = () => downloadCsv(wordsCsv(), 'ordframsteg');
-  $('exportSessions').onclick = () => downloadCsv(sessionsCsv(), 'forhor');
-
-  // ---------- Händelser och start ----------
-  // Knapparna går bakåt i historiken (och tar bort förhörets historikpost), så att
-  // bakåtknappen inte senare hamnar på en post utan innehåll
-  const leaveSession = () => (history.state?.session ? history.back() : backToMenu());
-
+  // ---------- 10. Händelser och start ----------
+  $('themeToggle').onclick = toggleTheme;
+  $('soundToggle').onclick = toggleSound;
+  $('categoryList').onchange = onSelectionChanged;
+  $('toggleCategories').onclick = toggleAllLists;
   $('quitButton').onclick = leaveSession;
   $('menuButton').onclick = leaveSession;
-
-  // Bakåtknapp eller svep under ett förhör eller på resultatsidan: till startsidan
-  addEventListener('popstate', () => {
-    if ($('startScreen').hidden) backToMenu();
-  });
-  // Stängs fliken mitt i ett förhör loggas det som avbrutet
-  addEventListener('pagehide', () => { if (!$('quizScreen').hidden) logSession(false); });
-
   $('revealButton').onclick = () => setRevealed(true);
   $('gradeRight').onclick = () => grade(1);
   $('gradeWrong').onclick = () => grade(0);
   $('submitButton').onclick = checkTyped;
+  $('exportWords').onclick = () => downloadCsv(wordsCsv(), 'ordframsteg');
+  $('exportSessions').onclick = () => downloadCsv(sessionsCsv(), 'forhor');
+  $('participantId').oninput = () => writeText(KEYS.participant, participant());
 
-  // Knappen ska inte ta fokus från textrutan, annars stängs knappsatsen på
-  // telefoner och öppnas igen vid nästa fråga (det är det som "flashar")
+  // Bakåtknapp eller svep under ett förhör eller på resultatsidan
+  addEventListener('popstate', () => { if ($('startScreen').hidden) backToMenu(); });
+  // Stängd flik mitt i ett förhör loggas som avbrutet
+  addEventListener('pagehide', () => { if (!$('quizScreen').hidden) logSession(false); });
+
+  // Knappen får inte ta fokus från textrutan, annars blinkar knappsatsen på telefoner
   $('submitButton').onmousedown = event => event.preventDefault();
 
-  // Efter svaret går det inte att ändra texten, men rutan behåller fokus.
-  // Vissa knappsatser (kompositionsinmatning) går inte att stoppa i förväg,
-  // så innehållet återställs också i efterhand.
-  $('answerInput').onbeforeinput = event => { if (answered && event.cancelable) event.preventDefault(); };
-  $('answerInput').oninput = event => { if (answered) event.target.value = lockedAnswer; };
-
+  // Efter svaret får texten inte ändras. Vissa knappsatser går inte att stoppa
+  // i förväg, så innehållet återställs också i efterhand.
+  $('answerInput').onbeforeinput = event => { if (session.answered && event.cancelable) event.preventDefault(); };
+  $('answerInput').oninput = event => { if (session.answered) event.target.value = lockedAnswer; };
   $('answerInput').onkeydown = event => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      checkTyped();
-    }
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    checkTyped();
   };
 
-  // Tangentbord: 1–3 väljer alternativ i Igenkänning, 1 och 2 betyder "Jag hade fel"
-  // och "Jag hade rätt" i Återkallning (mellanslag = rätt) och "Tillbaka till menyn" på resultatsidan.
+  // Tangentbord: 1–3 väljer alternativ i Igenkänning. I Återkallning är 1 "fel"
+  // och 2 eller mellanslag "rätt". Mellanslag på resultatsidan går till menyn.
+  function buttonForKey(key) {
+    if (!$('resultsScreen').hidden) return key === ' ' ? $('menuButton') : null;
+    if ($('quizScreen').hidden || session.answered) return null;
+    if (session.mode === 'recognition') return document.querySelectorAll('.option')['123'.indexOf(key)];
+    if (session.mode === 'recall' && isRevealed()) {
+      if (key === '1') return $('gradeWrong');
+      if (key === '2' || key === ' ') return $('gradeRight');
+    }
+    return null;
+  }
+
   let spaceHandled = false;
 
   document.onkeydown = event => {
-    if (event.repeat) return;
-
-    const inQuiz = !$('quizScreen').hidden;
-    let button;
-
-    if (inQuiz && mode === 'recognition' && !answered) {
-      button = document.querySelectorAll('.option')['123'.indexOf(event.key)];
-    } else if (inQuiz && mode === 'recall' && !answered && $('recall').hasAttribute('data-revealed') && ['1', '2'].includes(event.key)) {
-      // 1 = "Jag hade fel" (vänster knapp), 2 = "Jag hade rätt" (höger knapp)
-      button = event.key === '1' ? $('gradeWrong') : $('gradeRight');
-    } else if (event.key === ' ' && inQuiz && mode === 'recall' && !answered && $('recall').hasAttribute('data-revealed')) {
-      button = $('gradeRight');
-    } else if (event.key === ' ' && !$('resultsScreen').hidden) {
-      button = $('menuButton');
-    }
+    const button = !event.repeat && buttonForKey(event.key);
     if (!button) return;
-
     event.preventDefault();
     spaceHandled = event.key === ' ';
     button.click();
   };
 
-  // Hindrar att mellanslaget, när det släpps, också klickar på en knapp som just fått fokus
+  // Mellanslaget ska inte, när det släpps, klicka på en knapp som just fått fokus
   document.onkeyup = event => {
-    if (event.key === ' ' && spaceHandled) {
-      event.preventDefault();
-      spaceHandled = false;
-    }
+    if (event.key !== ' ' || !spaceHandled) return;
+    event.preventDefault();
+    spaceHandled = false;
   };
 
+  $('participantId').value = readText(KEYS.participant) ?? '';
   $('exportPanel').hidden = !EXPORT_ENABLED;
   buildCategories();
+  updateMemoryBars();
+  updateSelectionInfo();
   buildModes();
   updateThemeLabel();
   updateSoundLabel();
