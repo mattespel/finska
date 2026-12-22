@@ -567,7 +567,7 @@
   // ==========================================================================
 
   // ---------- 1. Inställningar ----------
-  const APP_VERSION = '1.3.1-fi';   // skrivs i exporten, så att versioner kan skiljas åt
+  const APP_VERSION = '1.6-fi';   // skrivs i exporten, så att versioner kan skiljas åt
   const SESSION_LENGTH = 10;      // frågor per förhör (färre om för få kort är upplåsta)
   const EXPORT_ENABLED = false;   // true visar exportpanelen (loggning sker alltid)
   const LOG_STABILITY = true;     // skriver i konsolen hur stabiliteten ändras
@@ -690,7 +690,8 @@
   // En fil som saknas eller har fel hoppas över.
   //
   // Allt som kan frågas är ett "kort" med egna framsteg. Varje glosa ger ett kort
-  // för grundformen, och ett verb med böjningsformer ger dessutom ett per form:
+  // för grundformen. Verb med böjningsformer ger dessutom ett kort per form, och
+  // substantiv ett kort för partitiv och ett för genitiv:
   //
   //   id        nyckel för framstegen: "att-vara" eller "att-vara:past3sg"
   //   baseId    glosans id (samma för alla verbets kort)
@@ -701,12 +702,22 @@
   //   synonyms  godtas och visas
   //   hidden    godtas men visas inte (utelämnat "minä")
   //   requires  kort som måste ha klarats innan detta får frågas
+  //   variants  om frasen varierar: grupper av { prompt, answer, synonyms, hidden }.
+  //             Först slumpas en grupp, sedan en fras i gruppen.
   //
   // Verb i datafilerna:
   //   swedish.forms och forms: { present1sg, past3sg, perfectParticiple }
   //   En form kan vara en lista med huvudsvaret först: ['alkoi', 'aloitti'].
   //   Finns en synonym som egen glosa med forms hämtas dess former automatiskt.
   //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
+  //
+  // Substantiv i datafilerna:
+  //   Partitiv kräver finnish.partitiveSg, genitiv finnish.genitiveSg.
+  //   tags säger vad ordet är: ['person'], ['djur'] eller ['sak']. De styr
+  //   vilka fraser ordet kan få (se PARTITIVE_FRAMES och GENITIVE_FRAMES).
+  //   Räknefraserna ("två bilar", "många bilar") kräver ingen tagg, bara
+  //   swedish.indefinitePl. Utelämna den för ord som inte räknas.
+  //   Båda formerna kan vara listor, på samma sätt som verbformerna.
 
   const idOf = word => word.id ?? word.swedish.main;
   const listOf = word => String(word.category ?? '').trim() || 'Övrigt';
@@ -797,6 +808,111 @@
     return cards;
   }
 
+  // Räkneord i räknefraserna: [svenska, finska]
+  const NUMBERS = [['två', 'kaksi'], ['tre', 'kolme'], ['fyra', 'neljä'], ['fem', 'viisi'], ['sex', 'kuusi'],
+    ['sju', 'seitsemän'], ['åtta', 'kahdeksan'], ['nio', 'yhdeksän'], ['tio', 'kymmenen']];
+
+  // Fraser för ord med någon av taggarna i tags.
+  //   swedish får ordets former: definite "bilen", bare "bil", no "ingen bil"
+  //   finnish får ordet i rätt kasus
+  //   subject: true = "minä" får skrivas ut först, fast det inte visas
+  const ALL = ['person', 'djur', 'sak'];
+  const LIVING = ['person', 'djur'];
+  const possessive = noun => (/[sxz]$/i.test(noun) ? noun : `${noun}s`);
+
+  const PARTITIVE_FRAMES = [
+    { tags: ALL, swedish: w => w.no && `jag har ${w.no}`, finnish: p => `minulla ei ole ${p}` },
+    { tags: ALL, swedish: w => `utan ${w.bare}`, finnish: p => `ilman ${p}` },
+    { tags: ALL, swedish: w => w.definite && `jag letar efter ${w.definite}`, finnish: p => `etsin ${p}`, subject: true },
+    { tags: LIVING, swedish: w => w.definite && `jag tänker på ${w.definite}`, finnish: p => `ajattelen ${p}`, subject: true },
+    { tags: ['person'], swedish: w => w.definite && `jag hjälper ${w.definite}`, finnish: p => `autan ${p}`, subject: true }
+  ];
+
+  const GENITIVE_FRAMES = [
+    { tags: ALL, swedish: w => `bakom ${w.definite}`, finnish: g => `${g} takana` },
+    { tags: ALL, swedish: w => `framför ${w.definite}`, finnish: g => `${g} edessä` },
+    { tags: ALL, swedish: w => `bredvid ${w.definite}`, finnish: g => `${g} vieressä` },
+    { tags: ['sak'], swedish: w => `ovanför ${w.definite}`, finnish: g => `${g} yläpuolella` },
+    { tags: ['sak'], swedish: w => `under ${w.definite}`, finnish: g => `${g} alla` },
+    { tags: ['sak'], swedish: w => `på ${w.definite}`, finnish: g => `${g} päällä` },
+    { tags: ['sak'], swedish: w => `runt ${w.definite}`, finnish: g => `${g} ympärillä` },
+    { tags: ['person'], swedish: w => `hos ${w.definite}`, finnish: g => `${g} luona` },
+    { tags: ALL, swedish: w => `på grund av ${w.definite}`, finnish: g => `${g} takia` },
+    { tags: LIVING, swedish: w => `med ${w.definite}`, finnish: g => `${g} kanssa` },
+    { tags: LIVING, swedish: w => `${possessive(w.definite)} namn`, finnish: g => `${g} nimi` },
+    { tags: ['djur', 'sak'], swedish: w => `${possessive(w.definite)} färg`, finnish: g => `${g} väri` }
+  ];
+
+  function swedishForms(word) {
+    const [, article, bare] = word.swedish.main.match(/^(?:(en|ett)\s+)?(.*)$/i);
+    const no = article && `${article.toLowerCase() === 'en' ? 'ingen' : 'inget'} ${bare}`;
+    return { definite: word.swedish.definiteSg, plural: word.swedish.indefinitePl, bare, no };
+  }
+
+  // De av fraserna som passar ordet, var och en som en egen grupp
+  function framesFor(word, frames) {
+    const forms = swedishForms(word);
+    const tags = [word.tags ?? []].flat();
+    return frames
+      .filter(frame => frame.tags.some(tag => tags.includes(tag)))
+      // alla genitivfraser utgår från bestämd form
+      .filter(frame => frames !== GENITIVE_FRAMES || forms.definite)
+      .map(frame => [{ swedish: frame.swedish(forms), finnish: frame.finnish, subject: frame.subject }])
+      .filter(([phrase]) => phrase.swedish);
+  }
+
+  // Grupper av fraser att slumpa bland för varje kasus
+  const NOUN_CASES = {
+    partitiveSg: word => {
+      const { plural } = swedishForms(word);
+      // Alla räkneord är en grupp, så att de inte tränger undan andra fraser
+      const counting = plural ? [
+        NUMBERS.map(([swedish, finnish]) =>
+          ({ swedish: `${swedish} ${plural}`, finnish: form => `${finnish} ${form}` })),
+        [{ swedish: `många ${plural}`, finnish: form => `monta ${form}` }]
+      ] : [];
+      return [...counting, ...framesFor(word, PARTITIVE_FRAMES)];
+    },
+    genitiveSg: word => framesFor(word, GENITIVE_FRAMES)
+  };
+
+  // Ett kort per kasus. Framstegen gäller formen, frasen runt den slumpas.
+  function nounCards(word, nounsByFinnish) {
+    const nouns = [word, ...synonymsOf(word).map(synonym => nounsByFinnish.get(synonym))];
+
+    return Object.entries(NOUN_CASES).flatMap(([form, groupsFor]) => {
+      const groups = groupsFor(word);
+      if (!groups.length || !textsIn(word.finnish[form]).length) return [];
+
+      // Glosans egna varianter först, sedan synonymernas
+      const [main, ...others] = [...new Set(nouns.flatMap(noun => textsIn(noun?.finnish[form])))];
+      const variants = groups.map(group => group.map(({ swedish, finnish, subject }) => ({
+        prompt: swedish,
+        phrase: finnish,
+        answer: finnish(main),
+        synonyms: others.map(finnish),
+        hidden: subject ? [main, ...others].map(noun => `minä ${finnish(noun)}`) : []
+      })));
+      // Samma ord i fel kasus, som felaktiga alternativ
+      const wrongForms = [word.finnish.main, ...Object.keys(NOUN_CASES)
+        .filter(other => other !== form).flatMap(other => textsIn(word.finnish[other]))];
+
+      return [{
+        id: `${idOf(word)}:${form}`,
+        baseId: idOf(word),
+        category: listOf(word),
+        label: variants[0][0].prompt,
+        prompts: [variants[0][0].prompt],
+        ...variants[0][0],
+        variants,
+        requires: [idOf(word)],
+        form,
+        stem: main,
+        wrongForms
+      }];
+    });
+  }
+
   const loadErrors = [];
 
   async function loadVocabulary() {
@@ -834,7 +950,10 @@
 
   const vocabulary = await loadVocabulary();
   const verbsByFinnish = new Map(vocabulary.filter(w => w.forms).map(w => [w.finnish.main, w]));
-  const cards = vocabulary.flatMap(word => [baseCard(word), ...formCards(word, verbsByFinnish)]);
+  const nounsByFinnish = new Map(vocabulary
+    .filter(w => w.finnish.partitiveSg || w.finnish.genitiveSg).map(w => [w.finnish.main, w]));
+  const cards = vocabulary.flatMap(word =>
+    [baseCard(word), ...formCards(word, verbsByFinnish), ...nounCards(word, nounsByFinnish)]);
 
   // Alla svar som visas som rätta
   const shownAnswers = card => [...new Set([card.answer, ...card.synonyms])];
@@ -1005,6 +1124,7 @@
 
   // Felaktiga alternativ i Igenkänning. Grundord: glosans multipleChoice.
   function distractorsFor(card) {
+    if (card.phrase) return caseDistractors(card);
     if (card.form) return formDistractors(card);
     if (!RECOGNITION_ACCEPTS_SYNONYMS) return card.multipleChoice;
     const accepted = new Set(shownAnswers(card));
@@ -1032,6 +1152,18 @@
     }
     const accepted = new Set(acceptedAnswers(card));
     return [...new Set(options)].filter(option => !accepted.has(option));
+  }
+
+  // Substantivfraser: samma fras med ordet i fel kasus (auto takana, autoa takana),
+  // så att eleven måste välja rätt form. Räcker de inte tas andra substantiv.
+  function caseDistractors(card) {
+    const accepted = new Set(acceptedAnswers(card));
+    const valid = forms => [...new Set(forms.map(card.phrase))].filter(option => !accepted.has(option));
+
+    const own = valid(card.wrongForms);
+    if (own.length >= 2) return own;
+    const others = cards.filter(other => other.form === card.form && other.baseId !== card.baseId);
+    return [...own, ...pick(valid(others.map(other => other.stem)), 2 - own.length)];
   }
 
   // ---------- 6. Gränssnitt ----------
@@ -1192,7 +1324,9 @@
   const currentQuestion = () => session.questions[session.index];
   const scoreOf = results => results.reduce((sum, result) => sum + result.points, 0);
 
-  function makeQuestion(card, mode, now) {
+  function makeQuestion(baseCard, mode, now) {
+    // Kort med varianter får en slumpad fras för just den här frågan
+    const card = baseCard.variants ? { ...baseCard, ...pick(pick(baseCard.variants, 1)[0], 1)[0] } : baseCard;
     // En synonym kan vara rätt alternativ, men bara för ord som sitter ordentligt
     const useSynonym = mode === 'recognition' && RECOGNITION_ACCEPTS_SYNONYMS &&
       isKnown(card, now) && progress[card.id].stability > SRS.synonymMinStability;
@@ -1200,7 +1334,7 @@
 
     return {
       card,
-      prompt: pick(card.prompts, 1)[0],
+      prompt: card.variants ? card.prompt : pick(card.prompts, 1)[0],
       correctAnswer,
       options: mode === 'recognition' ? shuffle([correctAnswer, ...pick(distractorsFor(card), 2)]) : null
     };
@@ -1212,9 +1346,9 @@
     const lists = selectedLists();
     if (!lists.length) return setMessage('Välj minst en ordlista.');
 
-    // I Igenkänning kräver en form minst två alternativ från andra verb
+    // I Igenkänning kräver en form minst två felaktiga alternativ
     const usable = cards.filter(card => lists.includes(card.category) &&
-      (mode !== 'recognition' || !card.form || formDistractors(card).length >= 2));
+      (mode !== 'recognition' || !card.form || distractorsFor(card).length >= 2));
     // Låsta kort räknas här, annars kunde en liten verblista aldrig komma igång
     if (usable.length < SESSION_LENGTH) {
       return setMessage(
