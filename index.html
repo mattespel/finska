@@ -583,7 +583,7 @@
   // ==========================================================================
 
   // ---------- 1. Inställningar ----------
-  const APP_VERSION = '1.12-fi';   // skrivs i exporten, så att versioner kan skiljas åt
+  const APP_VERSION = '1.14-fi';   // skrivs i exporten, så att versioner kan skiljas åt
   const SESSION_LENGTH = 10;      // frågor per förhör (färre om för få kort är upplåsta)
   const EXPORT_ENABLED = false;   // true visar exportpanelen (loggning sker alltid)
   const LOG_STABILITY = true;     // skriver i konsolen hur stabiliteten ändras
@@ -626,10 +626,14 @@
 
     recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
     knownRecall: 0.75,        // minst så här hög recall = "kan just nu"
-    unlockStability: 1,       // dagar en form måste ha för att nästa ska låsas upp
+    unlockStability: 3,       // dagar en form måste ha för att nästa ska låsas upp
     synonymMinStability: 14,  // dagar innan synonymer visas i Igenkänning
-    phraseNounStability: 1    // dagar ett substantivs form måste ha för att ingå i en adjektivfras
+    phraseNounStability: 3    // dagar ett substantivs form måste ha för att ingå i en fras
   };
+
+  // Andel av gångerna som ett kort frågas ensamt (minä, hän, bara genitiven …)
+  // trots att det kunde ha ingått i en fras
+  const DEFAULT_SHARE = 0.3;
 
   // Minnesstaplar: nedre gräns (medelvärde av recall) för 1, 2 och 3 staplar
   const BAR_LEVELS = [0.45, 0.65, 0.85];
@@ -746,6 +750,14 @@
   //   swedish.forms och forms: { present1sg, past3sg, perfectParticiple }
   //   En form kan vara en lista med huvudsvaret först: ['alkoi', 'aloitti'].
   //   Finns en synonym som egen glosa med forms hämtas dess former automatiskt.
+  //   subjects: ['en-larare', ...]   (valfritt) substantiv som kan utföra verbet.
+  //   Formerna frågar då oftast "läraren undervisar" → "opettaja opettaa".
+  //   Finskans 3:e person i presens härleds (se present3sg), men kan anges som
+  //   forms.present3sg om härledningen blir fel.
+  //   objects: ['ett-skämt', ...]   (valfritt) substantiv som kan vara objekt.
+  //   Verbet frågas då med objekt, "mormor berättade ett skämt" →
+  //   "isoäiti kertoi vitsin". partitive: true ger objektet i partitiv.
+  //   transitive: false gör att objects inte används.
   //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
   //
   const idOf = word => word.id ?? word.swedish.main;
@@ -896,6 +908,167 @@
     return cards;
   }
 
+  // Finskans presens 3:e person singular ur infinitiven och jag-formen:
+  // opettaa → opettaa, syödä → syö, tulla (tulen) → tulee, haluta (haluan) → haluaa.
+  // Ord efter verbet ("käydä kävelyllä") behålls.
+  const PRESENT3_EXCEPTIONS = { olla: 'on', nähdä: 'näkee', tehdä: 'tekee' };
+  function present3sg(infinitive, present1sg) {
+    const [verb] = infinitive.split(' ');
+    const [first, ...rest] = present1sg.split(' ');
+    const stem = first.replace(/n$/, '');
+    const double = text => (/([aeiouyäö])\1$/.test(text) ? text : text + text.slice(-1));
+    const third =
+      PRESENT3_EXCEPTIONS[verb] ??
+      (/[aeiouyäö][aä]$/.test(verb) ? double(verb.slice(0, -1)) : // opettaa, puhua
+        /d[aä]$/.test(verb) && verb.slice(0, -2) === stem ? stem : // syödä, voida
+          double(stem));
+    return [third, ...rest].join(' ');
+  }
+
+  // Släktord som står utan bestämd artikel: "mormor berättade"
+  const BARE_SUBJECTS = new Set(['mamma', 'pappa', 'mormor', 'morfar', 'farmor', 'farfar']);
+
+  // Objektets form. Partitiv om verbet kräver det eller ordet är oräkneligt
+  // ("kahvia"), annars genitiv ("vitsin"). Finska pluralord saknar genitiv
+  // singular och står då i sin grundform ("sakset").
+  function objectForm(noun, partitive) {
+    const has = key => textsIn(noun.finnish[key]).length > 0;
+    const countable = Boolean(noun.swedish.indefinitePl);
+    if (partitive || (!countable && has('partitiveSg'))) {
+      return has('partitiveSg') ? 'partitiveSg' : has('partitivePl') ? 'partitivePl' : null;
+    }
+    return has('genitiveSg') ? 'genitiveSg' : 'main';
+  }
+
+  // Objektets svenska och finska varianter
+  function objectTexts(noun, partitive) {
+    const form = objectForm(noun, partitive);
+    const sources = [noun.finnish, ...synonymObjects(noun)];
+    const finnish = form === 'main'
+      ? [noun.finnish.main, ...synonymsOf(noun)]
+      : [...new Set(sources.flatMap(source => textsIn(source[form])))];
+    // Övriga kasusformer ger felalternativ
+    const wrong = ['main', 'genitiveSg', 'partitiveSg']
+      .filter(key => key !== form)
+      .flatMap(key => textsIn(noun.finnish[key]))
+      .filter(text => !finnish.includes(text));
+    return { swedish: withoutHint(noun.swedish.main), finnish, wrong };
+  }
+
+  // Ger verbets formkort möjliga fraser: subjekt + verb, eller för verb med
+  // objects subjekt (substantiv eller pronomen) + verb + objekt
+  function addSentences(word, formCardsOfWord, nounsById, verbsByFinnish) {
+    if (word.impersonal) return;
+    const lookup = (field, fits) => [word[field] ?? []].flat().flatMap(id => {
+      const noun = nounsById.get(id);
+      if (!noun) console.warn(`"${idOf(word)}" har ${field} "${id}", men inget substantiv har det id:t.`);
+      return noun && fits(noun) ? [noun] : [];
+    });
+    const subjects = lookup('subjects', noun => noun.swedish.definiteSg);
+    const objects = word.transitive === false ? [] :
+      lookup('objects', noun => objectForm(noun, word.partitive));
+    if (!subjects.length && !objects.length) return;
+
+    // Synonymverb används bara om objektet böjs på samma sätt
+    const synonyms = synonymsOf(word).map(synonym => verbsByFinnish.get(synonym))
+      .filter(verb => verb && (!objects.length || Boolean(verb.partitive) === Boolean(word.partitive)));
+    const verbs = [word, ...synonyms];
+
+    // Formens finska varianter i tredje person, huvudsvaret först
+    const thirdPerson = form => [...new Set(verbs.flatMap(verb => {
+      if (form !== 'present1sg') {
+        const texts = textsIn(verb.forms?.[form]);
+        return form === 'past3sg' ? texts : texts.map(text => `on ${text}`);
+      }
+      const given = textsIn(verb.forms?.present3sg);
+      return given.length ? given :
+        textsIn(verb.forms?.present1sg).map(text => present3sg(verb.finnish.main, text));
+    }))];
+
+    const SWEDISH = { present1sg: f => f, past3sg: f => f, perfectParticiple: f => `har ${f}` };
+    const verbHint = hintOf(word.swedish.main);
+
+    for (const card of formCardsOfWord) {
+      const third = thirdPerson(card.form);
+      if (!third.length) continue;
+      const others = formCardsOfWord.filter(other => other.form !== card.form);
+
+      // Subjekten: svensk text, finska alternativ och verbformerna som hör dit
+      const nounSubject = noun => ({
+        ids: [idOf(noun)],
+        noun,
+        swedish: BARE_SUBJECTS.has(bareNoun(noun.swedish))
+          ? bareNoun(noun.swedish) : noun.swedish.definiteSg,
+        hint: hintOf(noun.swedish.main),
+        names: [...new Set([noun.finnish.main, ...synonymsOf(noun)])],
+        verbs: third,
+        wrongVerbs: [...others.flatMap(other => thirdPerson(other.form).slice(0, 1)),
+          card.form === 'perfectParticiple' ? `olen ${card.stem}` : card.stem],
+        wrongNames: textsIn(noun.finnish.genitiveSg)
+      });
+
+      // jag/han som subjekt. Svaret har samma form som det ensamma verbkortet.
+      const pronounSubject = () => {
+        const [swedish] = pick(card.prompts, 1)[0].split(' '); // jag, han eller hon
+        const [pronoun] = card.answer.split(' ');              // minä eller hän
+        const verbTexts = [card.answer, ...card.synonyms].map(text => text.slice(pronoun.length + 1));
+        return {
+          ids: [],
+          swedish,
+          hint: '',
+          names: [pronoun],
+          verbs: verbTexts,
+          wrongVerbs: others.map(other => other.answer.slice(other.answer.indexOf(' ') + 1)),
+          wrongNames: [],
+          optional: card.form !== 'past3sg' // "minä" får utelämnas, "hän" inte
+        };
+      };
+
+      const sentence = (subject, object) => {
+        const thing = object && objectTexts(object, word.partitive);
+        const join = (...parts) => parts.filter(Boolean).join(' ');
+        const rest = thing?.finnish ?? [''];
+        const all = (names, verbTexts) =>
+          names.flatMap(n => verbTexts.flatMap(v => rest.map(o => join(n, v, o))));
+        const [answer, ...synonymAnswers] = all(subject.names, subject.verbs);
+        const prompt = join(subject.swedish, SWEDISH[card.form](card.swedishForm), thing?.swedish) +
+          bracketed(verbHint + subject.hint + (object ? hintOf(object.swedish.main) : ''));
+        const [name] = subject.names;
+        const [verb] = subject.verbs;
+        const phraseDistractors = [
+          ...subject.wrongVerbs.map(v => join(name, v, rest[0])),
+          ...(thing?.wrong ?? []).map(o => join(name, verb, o)),
+          ...subject.wrongNames.map(n => join(n, verb, rest[0]))
+        ];
+        return {
+          label: prompt, prompts: [prompt], answer, synonyms: synonymAnswers,
+          hidden: subject.optional ? all([''], subject.verbs) : [], phraseDistractors
+        };
+      };
+
+      // Orden måste ha övats. Objektet räknas i den form det står i.
+      const objectId = noun => {
+        const form = objectForm(noun, word.partitive);
+        return form === 'main' ? idOf(noun) : `${idOf(noun)}:${form}`;
+      };
+      const option = (subject, object) => ({
+        ids: [...subject.ids, ...(object ? [objectId(object)] : [])],
+        texts: () => sentence(subject, object)
+      });
+
+      card.partners = () => {
+        const nounSubjects = subjects.filter(noun => hasStability(idOf(noun))).map(nounSubject);
+        if (!objects.length) return nounSubjects.map(subject => option(subject));
+
+        const known = objects.filter(noun => hasStability(objectId(noun)));
+        const usePronoun = !nounSubjects.length || Math.random() < DEFAULT_SHARE;
+        const chosen = usePronoun ? [pronounSubject()] : nounSubjects;
+        return chosen.flatMap(subject =>
+          known.filter(noun => noun !== subject.noun).map(noun => option(subject, noun)));
+      };
+    }
+  }
+
   // Kort för substantivens och adjektivens former. rules är NOUN eller ADJECTIVE,
   // byFinnish glosorna i samma ordklass.
   function nominalCards(word, rules, byFinnish) {
@@ -1033,23 +1206,23 @@
         (!word.nouns || word.nouns.includes(idOf(noun))) &&
         !(form.startsWith('partitive') && NO_PARTITIVE.has(idOf(noun))));
     };
-    const isStable = id => progress[id]?.stability >= SRS.phraseNounStability;
+    // Kortet för substantivets egen form, som frasens sannolikhet räknas med
+    const partnerId = (form, noun) => (form === 'main' ? idOf(noun) : `${idOf(noun)}:${form}`);
     const eligible = (form, candidates) => {
-      if (form === 'main' && !isStable(base.id)) return [];
-      return candidates.filter(noun => isStable(form === 'main' ? idOf(noun) : `${idOf(noun)}:${form}`));
+      if (form === 'main' && !hasStability(base.id)) return [];
+      return candidates.filter(noun => hasStability(partnerId(form, noun)));
     };
+    const partnersFor = (form, candidates) => () => eligible(form, candidates).map(noun => ({
+      ids: [partnerId(form, noun)],
+      texts: () => randomPhrase(form, noun)
+    }));
     const randomPhrase = (form, noun) =>
       textsFor(form, noun, pick(PHRASES[form](word.swedish, noun), 1)[0]);
 
     for (const card of [base, ...formCardsOfWord]) {
       const form = card.form ?? 'main';
       if (!PHRASES[form]) continue;
-      const candidates = candidatesFor(form);
-      const alone = card.vary ?? (() => ({})); // grundkortet har bara en fråga
-      card.vary = () => {
-        const usable = eligible(form, candidates);
-        return usable.length ? randomPhrase(form, pick(usable, 1)[0]) : alone();
-      };
+      card.partners = partnersFor(form, candidatesFor(form));
     }
 
     const candidates = candidatesFor('genitiveSg');
@@ -1064,18 +1237,18 @@
       label: `den ${word.swedish.definite} …s`,
       answer: textsIn(word.finnish.genitiveSg)[0],
       available: () => eligible('genitiveSg', candidates).length > 0,
-      vary: () => randomPhrase('genitiveSg', pick(eligible('genitiveSg', candidates), 1)[0]),
+      partners: partnersFor('genitiveSg', candidates),
+      phraseOnly: true,
       requires: [idOf(word)],
       form: 'genitiveSg'
     };
     return [genitive, ...formCardsOfWord];
   }
 
-  // Ägarfraser: substantivets genitivkort frågar ibland ett ägt substantiv i
-  // grundform, "kattens päls" → "kissan turkki". Både genitivkortet och det ägda
-  // ordets grundkort måste vara befästa, annars frågas bara genitiven.
-  const OWNS_SHARE = 0.5; // andel av gångerna som en möjlig fras frågas
-
+  // Ägarfraser: substantivets genitivkort frågar ett ägt substantiv i grundform,
+  // "kattens päls" → "kissan turkki". Bara ägda ord som eleven kan just nu
+  // används, och finns det något sådant frågas alltid en fras. Ett nytt
+  // genitivkort med owns väljs inte förrän minst ett ägt ord är känt.
   function addOwnership(word, formCardsOfWord, nounsById) {
     if (!word.owns?.length) return;
     const card = formCardsOfWord.find(c => c.form === 'genitiveSg');
@@ -1088,7 +1261,6 @@
     });
     if (!card || !definite || !owned.length) return;
 
-    const isStable = id => progress[id]?.stability >= SRS.phraseNounStability;
     const alone = card.vary;
 
     const phrase = (noun, own) => {
@@ -1105,11 +1277,13 @@
       return { label: prompt, prompts: [prompt], answer, synonyms, hidden: [], phraseDistractors };
     };
 
-    card.vary = () => {
-      const own = alone();
-      const usable = isStable(card.id) ? owned.filter(noun => isStable(idOf(noun))) : [];
-      return usable.length && Math.random() < OWNS_SHARE ? phrase(pick(usable, 1)[0], own) : own;
-    };
+    const known = now => owned.filter(noun => isKnown({ id: idOf(noun) }, now));
+    card.partners = now => known(now).map(noun => ({
+      ids: [idOf(noun)],
+      texts: () => phrase(noun, alone())
+    }));
+    card.phraseOnly = true;
+    card.available = () => Boolean(progress[card.id]) || known(Date.now()).length > 0;
   }
 
   const loadErrors = [];
@@ -1164,7 +1338,9 @@
       addOwnership(word, own, nounsById);
       return own;
     }
-    return formCards(word, verbsByFinnish);
+    const own = formCards(word, verbsByFinnish);
+    addSentences(word, own, nounsById, verbsByFinnish);
+    return own;
   };
   const cards = vocabulary.flatMap(word => {
     const base = baseCard(word);
@@ -1189,6 +1365,15 @@
 
   const seenToday = (entry, now) => new Date(entry.lastSeen).toDateString() === new Date(now).toDateString();
 
+  // Har övats och får därför ingå i en fras
+  const hasStability = id => progress[id]?.stability >= SRS.phraseNounStability;
+
+  // Sannolikheten att svara rätt på ett kort, osedda räknas som newRecall
+  const chanceOf = (id, now) => (progress[id] ? recallNow(progress[id], now) : SRS.newRecall);
+  // För en fras: produkten av alla ingående ords sannolikheter
+  const combinedChance = ({ id, partnerIds = [] }, now) =>
+    partnerIds.reduce((product, other) => product * chanceOf(other, now), chanceOf(id, now));
+
   const isKnown = (card, now) => {
     const entry = progress[card.id];
     return Boolean(entry) && recallNow(entry, now) >= SRS.knownRecall;
@@ -1206,9 +1391,27 @@
 
   function weightOf(card, now) {
     const entry = progress[card.id];
-    if (!entry) return weightFromRecall(SRS.newRecall);
-    const weight = weightFromRecall(recallNow(entry, now));
-    return !entry.failed && seenToday(entry, now) ? weight * SRS.seenTodayFactor : weight;
+    const weight = weightFromRecall(combinedChance(card, now));
+    return entry && !entry.failed && seenToday(entry, now) ? weight * SRS.seenTodayFactor : weight;
+  }
+
+  // Viktat slumpval av ett element
+  function pickWeighted(items, weight) {
+    const weights = items.map(weight);
+    let rest = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+    return items.find((_, i) => (rest -= weights[i]) < 0) ?? items.at(-1);
+  }
+
+  // Bestämmer hur kortet frågas den här gången: ensamt eller i en fras. Bland
+  // fraserna är de med lägst sammanlagd sannolikhet troligast.
+  function variantOf(card, now) {
+    const alone = { ...card, ...card.vary?.() };
+    const partners = card.partners?.(now) ?? [];
+    if (!partners.length || (!card.phraseOnly && Math.random() < DEFAULT_SHARE)) return alone;
+
+    const partner = pickWeighted(partners,
+      ({ ids }) => weightFromRecall(combinedChance({ id: card.id, partnerIds: ids }, now)));
+    return { ...alone, ...partner.texts(), partnerIds: partner.ids };
   }
 
   // Viktat slumpurval utan återläggning (Efraimidis–Spirakis), i blandad ordning.
@@ -1216,6 +1419,7 @@
   function pickForSession(pool, count) {
     const now = Date.now();
     const ranked = pool
+      .map(card => variantOf(card, now)) // först frasen, så att dess sannolikhet styr urvalet
       .map(card => ({ card, key: Math.random() ** (1 / weightOf(card, now)) }))
       .sort((a, b) => b.key - a.key)
       .map(item => item.card);
@@ -1232,7 +1436,10 @@
   // Uppdaterar ett korts framsteg efter ett svar. points: 1, 0.5 eller 0.
   //   rätt/nästan: S_ny = S × [1 + max(minGain, (G − 1)(1 − R))]
   //   fel:         S_ny = max(minStability, S × lapseFactor)
-  function updateEntry(entry, points, mode, now) {
+  // För en fras uppdateras alla ingående ord, och chance (produkten av deras
+  // sannolikheter) används som R. Ett fel på en svår fras säger mindre, så då
+  // är faktorn 1 − (1 − lapseFactor) × chance.
+  function updateEntry(entry, points, mode, now, chance) {
     if (!entry) { // första mötet: fast startstabilitet
       const stability =
         points === 1 ? SRS.firstStability[mode] :
@@ -1243,12 +1450,13 @@
     }
 
     if (points === 0) {
-      entry.stability = Math.max(SRS.minStability, entry.stability * SRS.lapseFactor);
+      const factor = 1 - (1 - SRS.lapseFactor) * (chance ?? 1);
+      entry.stability = Math.max(SRS.minStability, entry.stability * factor);
       entry.lapses++;
       entry.failed = true;
     } else {
       // Ju mer som hunnit glömmas, desto större ökning
-      const r = recallProbability(entry, now);
+      const r = chance ?? recallProbability(entry, now);
       const gain = points === 1 ? SRS.gain[mode] : SRS.almostGain;
       const factor = 1 + Math.max(SRS.minGain, (gain - 1) * (1 - r));
       entry.stability = Math.min(SRS.maxStability, entry.stability * factor);
@@ -1587,9 +1795,7 @@
   const currentQuestion = () => session.questions[session.index];
   const scoreOf = results => results.reduce((sum, result) => sum + result.points, 0);
 
-  function makeQuestion(original, mode, now) {
-    // Substantivformer kan ha flera frågor, t.ex. olika räkneord
-    const card = original.vary ? { ...original, ...original.vary() } : original;
+  function makeQuestion(card, mode, now) {
     // En synonym kan vara rätt alternativ, men bara för ord som sitter ordentligt
     const useSynonym = mode === 'recognition' && RECOGNITION_ACCEPTS_SYNONYMS &&
       isKnown(card, now) && progress[card.id].stability > SRS.synonymMinStability;
@@ -1675,9 +1881,13 @@
     const { card, prompt, correctAnswer } = currentQuestion();
     syncProgress(); // bygg vidare på den senaste posten
     const now = Date.now();
-    const before = progress[card.id] ? { ...progress[card.id] } : null;
-    progress[card.id] = updateEntry(progress[card.id], points, session.mode, now);
-    if (LOG_STABILITY) logStability(card.id, before, progress[card.id], points, session.mode, now);
+    // Räknas ut före uppdateringen, så att alla orden får samma värde
+    const chance = card.partnerIds?.length ? combinedChance(card, now) : undefined;
+    for (const id of [card.id, ...(card.partnerIds ?? [])]) {
+      const before = progress[id] ? { ...progress[id] } : null;
+      progress[id] = updateEntry(progress[id], points, session.mode, now, chance);
+      if (LOG_STABILITY) logStability(id, before, progress[id], points, session.mode, now);
+    }
     saveProgress();
 
     playSound(points === 1 ? 'correct' : 'wrong');
