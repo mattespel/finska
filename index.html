@@ -626,9 +626,9 @@
 
     recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
     knownRecall: 0.75,        // minst så här hög recall = "kan just nu"
-    unlockStability: 5,       // dagar en form måste ha för att nästa ska låsas upp
+    unlockStability: 3,       // dagar en form måste ha för att nästa ska låsas upp
     synonymMinStability: 14,  // dagar innan synonymer visas i Igenkänning
-    phraseNounStability: 5    // dagar ett substantivs form måste ha för att ingå i en adjektivfras
+    phraseNounStability: 3    // dagar ett substantivs form måste ha för att ingå i en adjektivfras
   };
 
   // Minnesstaplar: nedre gräns (medelvärde av recall) för 1, 2 och 3 staplar
@@ -737,6 +737,8 @@
   //   swedish: { main, definiteSg, indefinitePl }   pluralord: { main, definitePl }
   //   finnish: { main, genitiveSg, partitiveSg, partitivePl }
   //                                       pluralord: { main, genitivePl, partitivePl }
+  //   owns: ['en-päls', ...]   (valfritt) substantiv som ordet kan äga. Genitiv
+  //   singular frågar då ibland en fras, t.ex. "kattens päls" → "kissan turkki".
   //   Synonymer är objekt med main och samma finska former. En form som saknas
   //   (t.ex. plural för oräkneliga ord) ger inget kort.
   //
@@ -960,8 +962,8 @@
     main: (adjective, noun) => {
       const { main, indefinitePl } = noun.swedish;
       const article = main.match(/^(en|ett) /)?.[1];
-      // "ett stort hus" kräver adjektivets neutrumform (fältet neuter)
-      const form = article === 'ett' ? adjective.neuter : adjective.main;
+      // "ett stort hus": fältet neuter anger undantag, annars läggs -t till
+      const form = article === 'ett' ? adjective.neuter ?? `${adjective.main}t` : adjective.main;
       if (!article || !indefinitePl || !form) return [];
       return [{ prompt: `${article} ${form} ${withoutHint(main).replace(/^(en|ett) /, '')}` }];
     },
@@ -1069,6 +1071,47 @@
     return [genitive, ...formCardsOfWord];
   }
 
+  // Ägarfraser: substantivets genitivkort frågar ibland ett ägt substantiv i
+  // grundform, "kattens päls" → "kissan turkki". Både genitivkortet och det ägda
+  // ordets grundkort måste vara befästa, annars frågas bara genitiven.
+  const OWNS_SHARE = 0.5; // andel av gångerna som en möjlig fras frågas
+
+  function addOwnership(word, formCardsOfWord, nounsById) {
+    if (!word.owns?.length) return;
+    const card = formCardsOfWord.find(c => c.form === 'genitiveSg');
+    const { definiteSg, definitePl } = word.swedish;
+    const definite = definiteSg ?? definitePl;
+    const owned = [word.owns].flat().flatMap(id => {
+      const noun = nounsById.get(id);
+      if (!noun) console.warn(`"${idOf(word)}" har owns "${id}", men inget substantiv har det id:t.`);
+      return noun ? [noun] : [];
+    });
+    if (!card || !definite || !owned.length) return;
+
+    const isStable = id => progress[id]?.stability >= SRS.phraseNounStability;
+    const alone = card.vary;
+
+    const phrase = (noun, own) => {
+      const prompt = `${definite}s ${bareNoun(noun.swedish)}` +
+        bracketed(hintOf(word.swedish.main) + hintOf(noun.swedish.main));
+      const owners = [own.answer, ...own.synonyms];
+      const things = [...new Set([noun.finnish.main, ...synonymsOf(noun)])];
+      const [answer, ...synonyms] = owners.flatMap(o => things.map(t => `${o} ${t}`));
+      const wrongForms = (entry, keys) => keys.flatMap(key => textsIn(entry.finnish[key]));
+      const phraseDistractors = [
+        ...wrongForms(word, WRONG_FORMS.genitiveSg).map(o => `${o} ${things[0]}`),
+        ...wrongForms(noun, WRONG_FORMS.main).map(t => `${owners[0]} ${t}`)
+      ];
+      return { label: prompt, prompts: [prompt], answer, synonyms, hidden: [], phraseDistractors };
+    };
+
+    card.vary = () => {
+      const own = alone();
+      const usable = isStable(card.id) ? owned.filter(noun => isStable(idOf(noun))) : [];
+      return usable.length && Math.random() < OWNS_SHARE ? phrase(pick(usable, 1)[0], own) : own;
+    };
+  }
+
   const loadErrors = [];
 
   async function loadVocabulary() {
@@ -1108,6 +1151,7 @@
   const verbsByFinnish = new Map(vocabulary.filter(w => w.forms).map(w => [w.finnish.main, w]));
   const nouns = vocabulary.filter(word => isNoun(word) && !isAdjective(word));
   const nounsByFinnish = new Map(nouns.map(w => [w.finnish.main, w]));
+  const nounsById = new Map(nouns.map(w => [idOf(w), w]));
   const adjectivesByFinnish = new Map(vocabulary.filter(isAdjective).map(w => [w.finnish.main, w]));
   const inflectedCards = (word, base) => {
     // Adjektiven först: de har samma finska kasusformer som substantiven
@@ -1115,7 +1159,11 @@
       const own = nominalCards(word, ADJECTIVE, adjectivesByFinnish);
       return phraseCards(word, base, own, adjectivesByFinnish, nouns, nounsByFinnish);
     }
-    if (isNoun(word)) return nominalCards(word, NOUN, nounsByFinnish);
+    if (isNoun(word)) {
+      const own = nominalCards(word, NOUN, nounsByFinnish);
+      addOwnership(word, own, nounsById);
+      return own;
+    }
     return formCards(word, verbsByFinnish);
   };
   const cards = vocabulary.flatMap(word => {
