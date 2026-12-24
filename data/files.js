@@ -6,5 +6,7 @@
 export default [
   'vocabulary_substantiv.js',
   'vocabulary_verb.js',
-  'vocabulary_adjektiv.js'
+  'vocabulary_adjektiv.js',
+  'vocabulary_adverb.js',
+  'vocabulary_fraser.js'
 ];
