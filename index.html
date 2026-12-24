@@ -598,6 +598,8 @@
   // eleven redan kan), och alla godkända former räknas som rätt.
   // false = bara huvudsvaret är rätt.
   const RECOGNITION_ACCEPTS_SYNONYMS = true;
+  // false = verb frågas bara i sina grundformer, utan subjekt och objekt
+  const VERB_SENTENCES = false;
   const SYNONYM_TIP_REPEAT_DAYS = 7;  // så ofta får tipset om synonymer visas igen
 
   // Substantiv (id) som inte får partitivfrågor, eftersom frågan skulle låta
@@ -627,7 +629,7 @@
     recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
     knownRecall: 0.75,        // minst så här hög recall = "kan just nu"
     unlockStability: 3,       // dagar en form måste ha för att nästa ska låsas upp
-    synonymMinStability: 14,  // dagar innan synonymer visas i Igenkänning
+    synonymMinStability: 3,  // dagar innan synonymer visas i Igenkänning
     phraseNounStability: 3    // dagar ett substantivs form måste ha för att ingå i en fras
   };
 
@@ -792,11 +794,12 @@
   // flera frågor (en slumpas fram), var och en med det finska ord som står före
   // formen, eller undefined om den svenska formen saknas. Svenskan har ingen
   // partitiv, så ordet framför visar att den behövs: räkneord + partitiv
-  // singular, muutamia + partitiv plural. Ett ord utan indefinitePl räknas som
-  // oräkneligt (vähän + partitiv singular). Ordet framför får utelämnas.
-  const NUMBERS = [['två', 'kaksi'], ['tre', 'kolme'], ['fyra', 'neljä'], ['fem', 'viisi'], ['sex', 'kuusi'],
-    ['sju', 'seitsemän'], ['åtta', 'kahdeksan'], ['nio', 'yhdeksän'], ['tio', 'kymmenen']];
-  const quantity = (word, finnish, swedish) => ({ prompt: `(${swedish}) ${word}`, quantifier: finnish });
+  // singular, muutamia/useita + partitiv plural. Ett ord utan indefinitePl räknas som
+  // oräkneligt (vähän + partitiv singular). Ordet framför måste vara med i svaret.
+  const NUMBERS = [['två', 'kaksi'], ['tre', 'kolme'], ['fyra', 'neljä'], ['fem', 'viisi'], ['sex', 'kuusi']];
+  const quantity = (word, finnish, swedish) => ({ prompt: `${swedish} ${word}`, quantifier: finnish });
+  // Partitiv plural: en av dessa slumpas fram
+  const several = word => [quantity(word, 'muutamia', 'några'), quantity(word, 'useita', 'flera')];
   const bareNoun = s => withoutHint(s.main).replace(/^(en|ett) /, '');
 
   // Svenskan och finskan kan ha olika numerus (en sax / sakset, pengar / raha).
@@ -813,11 +816,11 @@
       return quantity(bareNoun(s), 'vähän', 'lite'); // oräkneligt, även "pengar"
     },
     partitivePl: (s, f) => {
-      if (s.indefinitePl) return quantity(s.indefinitePl, 'muutamia', 'några');
+      if (s.indefinitePl) return several(s.indefinitePl);
       // Utan partitivSg är ordet plural på finska (housut, hiukset)
       if (textsIn(f.partitiveSg).length) return;
       return s.definitePl
-        ? quantity(bareNoun(s), 'paljon', 'många')
+        ? several(bareNoun(s))
         : { ...quantity(bareNoun(s), 'vähän', 'lite'), also: 'partitiveSg' };
     }
   };
@@ -833,7 +836,7 @@
   const same = form => s => s[form] && { prompt: s[form] };
   const ADJECTIVE = {
     partitiveSg: s => s.plural && NUMBERS.map(([swedish, finnish]) => quantity(s.plural, finnish, swedish)),
-    partitivePl: s => s.plural && quantity(s.plural, 'muutamia', 'några'),
+    partitivePl: s => s.plural && several(s.plural),
     comparative: same('comparative'),
     superlative: same('superlative')
   };
@@ -850,9 +853,7 @@
     return [...new Set(found)].filter(text => text !== word.finnish.main);
   }
 
-  // Förtydliganden i glosan, t.ex. "en led (klättring)", visas inom hakparentes,
-  // eftersom vanlig parentes betyder att ordet får utelämnas i svaret
-  const bracketed = text => text.replaceAll('(', '[').replaceAll(')', ']');
+  // Förtydliganden i glosan, t.ex. "en led (klättring)"
   const hintOf = text => text.match(/\s*\([^)]*\)/)?.[0] ?? '';
   const withoutHint = text => text.replace(hintOf(text), '');
 
@@ -861,8 +862,8 @@
       id: idOf(word),
       baseId: idOf(word),
       category: listOf(word),
-      label: bracketed(word.swedish.main),
-      prompts: [bracketed(word.swedish.main)],
+      label: word.swedish.main,
+      prompts: [word.swedish.main],
       answer: word.finnish.main,
       synonyms: synonymsOf(word),
       hidden: [],
@@ -1032,7 +1033,7 @@
           names.flatMap(n => verbTexts.flatMap(v => rest.map(o => join(n, v, o))));
         const [answer, ...synonymAnswers] = all(subject.names, subject.verbs);
         const prompt = join(subject.swedish, SWEDISH[card.form](card.swedishForm), thing?.swedish) +
-          bracketed(verbHint + subject.hint + (object ? hintOf(object.swedish.main) : ''));
+          verbHint + subject.hint + (object ? hintOf(object.swedish.main) : '');
         const [name] = subject.names;
         const [verb] = subject.verbs;
         const phraseDistractors = [
@@ -1093,14 +1094,12 @@
       const variants = [...new Set(sources.flatMap(source => textsIn(source?.[first] ?? source?.[second])))];
       const id = `${idOf(word)}:${form}`;
 
-      // Kortets texter för en viss fråga. Ordet framför visas inom parentes och
-      // svaret godtas både med och utan det.
+      // Kortets texter för en viss fråga. Ordet framför ingår i svaret.
       const textsFor = ({ prompt: text, quantifier }) => {
-        const prompt = text + bracketed(hintOf(word.swedish.main));
-        const toAnswer = text => (quantifier ? `(${quantifier}) ${text}` : text);
+        const prompt = text + hintOf(word.swedish.main);
+        const toAnswer = text => (quantifier ? `${quantifier} ${text}` : text);
         const [answer, ...synonyms] = variants.map(toAnswer);
-        const hidden = quantifier ? [...variants, ...variants.map(text => `${quantifier} ${text}`)] : [];
-        return { label: prompt, prompts: [prompt], swedishForm: prompt, answer, synonyms, hidden, toAnswer };
+                return { label: prompt, prompts: [prompt], swedishForm: prompt, answer, synonyms, hidden: [], toAnswer };
       };
 
       cards.push({
@@ -1123,8 +1122,8 @@
   // Adjektiv i fras med ett substantiv i samma form:
   //   grundform         "en stor katt"        → "iso kissa"
   //   genitiv           "den stora kattens"   → "ison kissan"
-  //   partitiv singular "(två) stora katter"  → "(kaksi) isoa kissaa"
-  //   partitiv plural   "(några) stora katter" → "(muutamia) isoja kissoja"
+  //   partitiv singular "två stora katter"    → "kaksi isoa kissaa"
+  //   partitiv plural   "några stora katter"  → "muutamia isoja kissoja"
   // Substantivet slumpas bland dem vars egen form eleven har befäst. Finns inget
   // sådant frågas grundform och partitiv utan substantiv, medan genitiven väntar.
   // Grundformen kräver dessutom att adjektivet självt är befäst. Fältet
@@ -1156,10 +1155,10 @@
     partitivePl: (adjective, noun) => {
       const { main, indefinitePl, definitePl } = noun.swedish;
       if (!adjective.plural) return [];
-      if (indefinitePl) return [quantity(`${adjective.plural} ${indefinitePl}`, 'muutamia', 'några')];
+      if (indefinitePl) return several(`${adjective.plural} ${indefinitePl}`);
       // Pluralord som byxor
       return definitePl && !textsIn(noun.finnish.partitiveSg).length
-        ? [quantity(`${adjective.plural} ${main}`, 'paljon', 'många')] : [];
+        ? several(`${adjective.plural} ${main}`) : [];
     }
   };
 
@@ -1181,21 +1180,29 @@
     const formsOf = (sources, key) => [...new Set(sources.flatMap(source => textsIn(source?.[key])))];
     const adjective = sourcesOf(word, adjectivesByFinnish);
 
-    const textsFor = (form, noun, { prompt: text, quantifier }) => {
+    // owned: substantiv som noun äger, "den vita hundens svans" (bara genitiv)
+    const textsFor = (form, noun, { prompt: text, quantifier }, owned) => {
       const sources = sourcesOf(noun, nounsByFinnish);
-      const prompt = text + bracketed(hintOf(noun.swedish.main));
-      const phrases = formsOf(adjective, form).flatMap(a => formsOf(sources, form).map(n => `${a} ${n}`));
-      const toAnswer = phrase => (quantifier ? `(${quantifier}) ${phrase}` : phrase);
+      const prompt = owned
+        ? `${text} ${bareNoun(owned.swedish)}` + hintOf(noun.swedish.main) + hintOf(owned.swedish.main)
+        : text + hintOf(noun.swedish.main);
+      const things = owned ? [...new Set([owned.finnish.main, ...synonymsOf(owned)])] : [''];
+      const join = (...parts) => parts.filter(Boolean).join(' ');
+      const phrases = formsOf(adjective, form).flatMap(a =>
+        formsOf(sources, form).flatMap(n => things.map(t => join(a, n, t))));
+      const toAnswer = phrase => (quantifier ? `${quantifier} ${phrase}` : phrase);
       const [answer, ...synonyms] = phrases.map(toAnswer);
-      const hidden = quantifier ? [...phrases, ...phrases.map(phrase => `${quantifier} ${phrase}`)] : [];
 
       const [a] = formsOf(adjective, form);
       const [n] = formsOf(sources, form);
       const wrong = [
-        ...WRONG_FORMS[form].flatMap(key => textsIn(word.finnish[key]).map(other => `${other} ${n}`)),
-        ...WRONG_FORMS[form].flatMap(key => textsIn(noun.finnish[key]).map(other => `${a} ${other}`))
+        ...WRONG_FORMS[form].flatMap(key => textsIn(word.finnish[key]).map(other => join(other, n, things[0]))),
+        ...WRONG_FORMS[form].flatMap(key => textsIn(noun.finnish[key]).map(other => join(a, other, things[0]))),
+        ...(owned ? WRONG_FORMS.main.flatMap(key => textsIn(owned.finnish[key]).map(other => join(a, n, other))) : [])
       ].map(toAnswer);
-      return { label: prompt, prompts: [prompt], answer, synonyms, hidden, phraseDistractors: wrong };
+      // Med tre ord godtas synonymerna men visas inte
+      return { label: prompt, prompts: [prompt], answer, synonyms: owned ? [] : synonyms,
+        hidden: owned ? synonyms : [], phraseDistractors: wrong };
     };
 
     // Substantiv som går att använda i en form, oavsett vad eleven kan
@@ -1212,12 +1219,22 @@
       if (form === 'main' && !hasStability(base.id)) return [];
       return candidates.filter(noun => hasStability(partnerId(form, noun)));
     };
-    const partnersFor = (form, candidates) => () => eligible(form, candidates).map(noun => ({
-      ids: [partnerId(form, noun)],
-      texts: () => randomPhrase(form, noun)
-    }));
-    const randomPhrase = (form, noun) =>
-      textsFor(form, noun, pick(PHRASES[form](word.swedish, noun), 1)[0]);
+    // Ägda substantiv som är stabila. Ägaren är redan kontrollerad i eligible.
+    const ownedBy = (form, noun) => (form === 'genitiveSg'
+      ? nouns.filter(other => [noun.owns ?? []].flat().includes(idOf(other)) && hasStability(idOf(other)))
+      : []);
+    // Finns ett ägt substantiv som är stabilt läggs det alltid till
+    const partnersFor = (form, candidates) => () => {
+      const option = (noun, owned) => ({
+        ids: [partnerId(form, noun), ...(owned ? [idOf(owned)] : [])],
+        texts: () => randomPhrase(form, noun, owned)
+      });
+      const usable = eligible(form, candidates);
+      const longer = usable.flatMap(noun => ownedBy(form, noun).map(owned => option(noun, owned)));
+      return longer.length ? longer : usable.map(noun => option(noun));
+    };
+    const randomPhrase = (form, noun, owned) =>
+      textsFor(form, noun, pick(PHRASES[form](word.swedish, noun), 1)[0], owned);
 
     for (const card of [base, ...formCardsOfWord]) {
       const form = card.form ?? 'main';
@@ -1249,7 +1266,7 @@
   // "kattens päls" → "kissan turkki". Bara ägda ord som eleven kan just nu
   // används, och finns det något sådant frågas alltid en fras. Ett nytt
   // genitivkort med owns väljs inte förrän minst ett ägt ord är känt.
-  function addOwnership(word, formCardsOfWord, nounsById) {
+  function addOwnership(word, formCardsOfWord, nounsById, adjectives) {
     if (!word.owns?.length) return;
     const card = formCardsOfWord.find(c => c.form === 'genitiveSg');
     const { definiteSg, definitePl } = word.swedish;
@@ -1263,25 +1280,40 @@
 
     const alone = card.vary;
 
-    const phrase = (noun, own) => {
-      const prompt = `${definite}s ${bareNoun(noun.swedish)}` +
-        bracketed(hintOf(word.swedish.main) + hintOf(noun.swedish.main));
+    // Med adjektiv: "grannens snälla hund" → "naapurin kiltti koira"
+    const phrase = (noun, own, adjective) => {
+      const join = (...parts) => parts.filter(Boolean).join(' ');
+      const prompt = join(`${definite}s`, adjective?.swedish.definite, bareNoun(noun.swedish)) +
+        hintOf(word.swedish.main) + hintOf(noun.swedish.main);
       const owners = [own.answer, ...own.synonyms];
       const things = [...new Set([noun.finnish.main, ...synonymsOf(noun)])];
-      const [answer, ...synonyms] = owners.flatMap(o => things.map(t => `${o} ${t}`));
+      const qualities = adjective ? [...new Set([adjective.finnish.main, ...synonymsOf(adjective)])] : [''];
+      const [answer, ...others] = owners.flatMap(o =>
+        qualities.flatMap(a => things.map(t => join(o, a, t))));
       const wrongForms = (entry, keys) => keys.flatMap(key => textsIn(entry.finnish[key]));
+      const [a] = qualities;
       const phraseDistractors = [
-        ...wrongForms(word, WRONG_FORMS.genitiveSg).map(o => `${o} ${things[0]}`),
-        ...wrongForms(noun, WRONG_FORMS.main).map(t => `${owners[0]} ${t}`)
+        ...wrongForms(word, WRONG_FORMS.genitiveSg).map(o => join(o, a, things[0])),
+        ...wrongForms(noun, WRONG_FORMS.main).map(t => join(owners[0], a, t)),
+        ...(adjective ? wrongForms(adjective, WRONG_FORMS.main).map(w => join(owners[0], w, things[0])) : [])
       ];
-      return { label: prompt, prompts: [prompt], answer, synonyms, hidden: [], phraseDistractors };
+      return { label: prompt, prompts: [prompt], answer, synonyms: adjective ? [] : others,
+        hidden: adjective ? others : [], phraseDistractors };
     };
 
+    // Stabila adjektiv som stöder substantivet. Finska pluralord (utan
+    // partitivSg) lämnas utan, eftersom adjektivet då måste stå i plural.
+    const adjectivesFor = noun => (textsIn(noun.finnish.partitiveSg).length
+      ? adjectives.filter(a => a.swedish.definite && (!a.nouns || a.nouns.includes(idOf(noun))) &&
+          hasStability(idOf(a)))
+      : []);
+
     const known = now => owned.filter(noun => isKnown({ id: idOf(noun) }, now));
-    card.partners = now => known(now).map(noun => ({
-      ids: [idOf(noun)],
-      texts: () => phrase(noun, alone())
-    }));
+    card.partners = now => known(now).flatMap(noun =>
+      [undefined, ...adjectivesFor(noun)].map(adjective => ({
+        ids: [idOf(noun), ...(adjective ? [idOf(adjective)] : [])],
+        texts: () => phrase(noun, alone(), adjective)
+      })));
     card.phraseOnly = true;
     card.available = () => Boolean(progress[card.id]) || known(Date.now()).length > 0;
   }
@@ -1335,11 +1367,11 @@
     }
     if (isNoun(word)) {
       const own = nominalCards(word, NOUN, nounsByFinnish);
-      addOwnership(word, own, nounsById);
+      addOwnership(word, own, nounsById, vocabulary.filter(isAdjective));
       return own;
     }
     const own = formCards(word, verbsByFinnish);
-    addSentences(word, own, nounsById, verbsByFinnish);
+    if (VERB_SENTENCES) addSentences(word, own, nounsById, verbsByFinnish);
     return own;
   };
   const cards = vocabulary.flatMap(word => {
@@ -1436,9 +1468,8 @@
   // Uppdaterar ett korts framsteg efter ett svar. points: 1, 0.5 eller 0.
   //   rätt/nästan: S_ny = S × [1 + max(minGain, (G − 1)(1 − R))]
   //   fel:         S_ny = max(minStability, S × lapseFactor)
-  // För en fras uppdateras alla ingående ord, och chance (produkten av deras
-  // sannolikheter) används som R. Ett fel på en svår fras säger mindre, så då
-  // är faktorn 1 − (1 − lapseFactor) × chance.
+  // chance anges för fraser och är då ordets egen sannolikhet (inte produkten).
+  // Ett fel på ett svårt ord säger mindre: faktorn är 1 − (1 − lapseFactor) × chance.
   function updateEntry(entry, points, mode, now, chance) {
     if (!entry) { // första mötet: fast startstabilitet
       const stability =
@@ -1572,7 +1603,7 @@
   }
 
   // Verbet utan pronomen och hjälpverb, så att bara själva formen jämförs
-  const verbPart = text => text.replace(/^(\([^)]*\)|minä olen|minä|hän|on) /, '');
+  const verbPart = text => text.replace(/^(minä olen|minä|hän|on|kaksi|kolme|neljä|viisi|kuusi|muutamia|useita|vähän) /, '');
 
   // De alternativ som liknar svaret mest. Slumptillägget gör att det inte alltid
   // blir exakt samma två.
@@ -1592,11 +1623,24 @@
   //   Adjektiv jämförs på samma sätt med andra adjektiv.
   // - Finns för få substantiv med samma form (t.ex. få pluralord) fylls det på
   //   med ordets egna övriga former och grundform.
-  function formDistractors(card) {
+  // Sparas per kort, eftersom sökningen går igenom många kort och inte
+  // beror på elevens framsteg
+  const formOptionsCache = new WeakMap();
+  let cardsByForm;
+
+  function formOptions(card) {
+    if (formOptionsCache.has(card)) return formOptionsCache.get(card);
+    if (!cardsByForm) {
+      cardsByForm = new Map();
+      for (const c of cards) {
+        if (!cardsByForm.has(c.form)) cardsByForm.set(c.form, []);
+        cardsByForm.get(c.form).push(c);
+      }
+    }
     const impersonalPresent = card.impersonal && card.form === 'present1sg';
-    const options = cards
+    const options = (cardsByForm.get(card.form) ?? [])
       .filter(other =>
-        other.form === card.form && other.baseId !== card.baseId && !other.phraseDistractors &&
+        other.baseId !== card.baseId && !other.phraseDistractors &&
         other.noun === card.noun && (card.noun || other.swedishForm !== card.swedishForm) &&
         (card.impersonal ? !impersonalPresent || other.impersonal : !other.impersonal))
       .map(other => card.toAnswer(other.stem));
@@ -1614,8 +1658,13 @@
       ]));
     }
     const accepted = new Set(acceptedAnswers(card));
-    return mostSimilar([...new Set(options)].filter(option => !accepted.has(option)), card.answer, 2);
+    const result = [...new Set(options)].filter(option => !accepted.has(option));
+    formOptionsCache.set(card, result);
+    return result;
   }
+
+  // Likheten är dyr att räkna ut och behövs bara för kort som faktiskt frågas
+  const formDistractors = card => mostSimilar(formOptions(card), card.answer, 2);
 
   // ---------- 6. Gränssnitt ----------
   const $ = id => document.getElementById(id);
@@ -1817,7 +1866,7 @@
 
     // I Igenkänning kräver en form minst två felaktiga alternativ
     const usable = cards.filter(card => lists.includes(card.category) &&
-      (mode !== 'recognition' || !card.form || distractorsFor(card).length >= 2));
+      (mode !== 'recognition' || !card.form || formOptions(card).length >= 2));
     // Låsta kort räknas här, annars kunde en liten verblista aldrig komma igång
     if (usable.length < SESSION_LENGTH) {
       return setMessage(
@@ -1881,10 +1930,15 @@
     const { card, prompt, correctAnswer } = currentQuestion();
     syncProgress(); // bygg vidare på den senaste posten
     const now = Date.now();
-    // Räknas ut före uppdateringen, så att alla orden får samma värde
-    const chance = card.partnerIds?.length ? combinedChance(card, now) : undefined;
-    for (const id of [card.id, ...(card.partnerIds ?? [])]) {
+    // Fel räknas bara för huvudordet. Rätt och nästan rätt räknas för alla ord.
+    // Varje ord räknas med sin egen sannolikhet.
+    const partners = points ? card.partnerIds ?? [] : [];
+    for (const id of [card.id, ...partners]) {
       const before = progress[id] ? { ...progress[id] } : null;
+      // Bara vid fel i en fras. Vid rätt svar räknar updateEntry med den verkliga
+      // sannolikheten, utan taket recallAfterLapse som bara gäller urvalet.
+      const chance = points === 0 && card.partnerIds?.length && before
+        ? recallProbability(before, now) : undefined;
       progress[id] = updateEntry(progress[id], points, session.mode, now, chance);
       if (LOG_STABILITY) logStability(id, before, progress[id], points, session.mode, now);
     }
