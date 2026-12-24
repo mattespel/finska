@@ -629,7 +629,7 @@
     recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
     knownRecall: 0.75,        // minst så här hög recall = "kan just nu"
     unlockStability: 3,       // dagar en form måste ha för att nästa ska låsas upp
-    synonymMinStability: 3,  // dagar innan synonymer visas i Igenkänning
+    synonymMinStability: 14,  // dagar innan synonymer visas i Igenkänning
     phraseNounStability: 3    // dagar ett substantivs form måste ha för att ingå i en fras
   };
 
@@ -762,7 +762,13 @@
   //   transitive: false gör att objects inte används.
   //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
   //
+  // Fasta fraser (vocabulary_fraser.js): adjectives, nouns, verbs och adverbs är
+  // id:n för beståndsdelarna. Frasen låses upp när alla är stabila, har egen
+  // stabilitet och frågas inte i Igenkänning. Rätt svar räknas även för delarna.
+  //
   const idOf = word => word.id ?? word.swedish.main;
+  const isPhrase = word => ['adjectives', 'verbs', 'adverbs'].some(key => Array.isArray(word[key])) &&
+    !word.swedish.forms && !word.swedish.definite;
   const listOf = word => String(word.category ?? '').trim() || 'Övrigt';
   const textsIn = value => [value ?? []].flat().filter(v => typeof v === 'string' && v.trim());
 
@@ -1359,7 +1365,16 @@
   const nounsByFinnish = new Map(nouns.map(w => [w.finnish.main, w]));
   const nounsById = new Map(nouns.map(w => [idOf(w), w]));
   const adjectivesByFinnish = new Map(vocabulary.filter(isAdjective).map(w => [w.finnish.main, w]));
+  const wordIds = new Set(vocabulary.filter(word => !isPhrase(word)).map(idOf));
   const inflectedCards = (word, base) => {
+    if (isPhrase(word)) {
+      const parts = ['adjectives', 'nouns', 'verbs', 'adverbs'].flatMap(key => word[key] ?? []);
+      for (const id of parts) {
+        if (!wordIds.has(id)) console.warn(`Frasen "${idOf(word)}" använder "${id}", men ingen glosa har det id:t.`);
+      }
+      base.components = base.requires = [...new Set(parts)];
+      return [];
+    }
     // Adjektiven först: de har samma finska kasusformer som substantiven
     if (isAdjective(word)) {
       const own = nominalCards(word, ADJECTIVE, adjectivesByFinnish);
@@ -1866,6 +1881,7 @@
 
     // I Igenkänning kräver en form minst två felaktiga alternativ
     const usable = cards.filter(card => lists.includes(card.category) &&
+      !(mode === 'recognition' && card.components) &&
       (mode !== 'recognition' || !card.form || formOptions(card).length >= 2));
     // Låsta kort räknas här, annars kunde en liten verblista aldrig komma igång
     if (usable.length < SESSION_LENGTH) {
@@ -1875,6 +1891,9 @@
     }
 
     const picked = pickForSession(usable.filter(isUnlocked), SESSION_LENGTH);
+    if (!picked.length) {
+      return setMessage('Inga fraser är upplåsta än. Öva på orden i dem först.');
+    }
     const incomplete = mode === 'recognition' && picked.find(card => distractorsFor(card).length < 2);
     if (incomplete) {
       return setMessage(`Glosan "${incomplete.label}" behöver minst två svarsalternativ i multipleChoice.`);
@@ -1932,7 +1951,7 @@
     const now = Date.now();
     // Fel räknas bara för huvudordet. Rätt och nästan rätt räknas för alla ord.
     // Varje ord räknas med sin egen sannolikhet.
-    const partners = points ? card.partnerIds ?? [] : [];
+    const partners = points ? [...(card.partnerIds ?? []), ...(card.components ?? [])] : [];
     for (const id of [card.id, ...partners]) {
       const before = progress[id] ? { ...progress[id] } : null;
       // Bara vid fel i en fras. Vid rätt svar räknar updateEntry med den verkliga
