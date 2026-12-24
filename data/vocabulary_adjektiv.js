@@ -305,7 +305,7 @@ export const vocabulary = [
     multipleChoice: ['kevät', 'kesy', 'helppo', 'ohut', 'painava'],
     nouns: ['en-fjader', 'en-jacka', 'en-cykel'] },
   { id: 'latt-enkel',
-    category: 'Adjektiv', swedish: { main: 'lätt (enkel)', neuter: 'lätt', definite: 'lätta', plural: 'lätta', comparative: 'lättare', superlative: 'lättast' },
+    category: 'Adjektiv', swedish: { main: 'lätt', neuter: 'lätt', definite: 'lätta', plural: 'lätta', comparative: 'lättare', superlative: 'lättast' },
     finnish: { main: 'helppo', genitiveSg: 'helpon', partitiveSg: 'helppoa', partitivePl: 'helppoja',
     comparative: 'helpompi', superlative: 'helpoin',
       synonyms: [{ main: 'yksinkertainen', genitiveSg: 'yksinkertaisen', partitiveSg: 'yksinkertaista', partitivePl: 'yksinkertaisia',
