@@ -9,8 +9,8 @@ export default [
   'vocabulary_adjektiv.js',
   'vocabulary_adverb.js',
   'vocabulary_pronomen.js',
+  'vocabulary_prepositioner.js',
   'vocabulary_rakneord.js',
   'vocabulary_fraser_latt.js',
-  'vocabulary_fraser_medel.js',
-  //'vocabulary_fraser_svar.js'
+  'vocabulary_fraser_medel.js'
 ];
