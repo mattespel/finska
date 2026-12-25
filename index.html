@@ -79,6 +79,7 @@
       margin: 0;
       min-height: 100vh;
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       place-items: center;
       padding: 16px 16px 40px;
       background: var(--bg);
@@ -274,20 +275,28 @@
       text-align: center;
       overflow-wrap: anywhere;
       margin: 8px 0 40px;
-      white-space: nowrap; /* fitLine() krymper texten så att den ryms */
+      height: 3.25rem; /* fast höjd, fitText() anpassar texten */
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
     }
 
     /* Tar plats även när den är dold, så att ordet inte hoppar mellan frågorna */
+    .pills {
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      height: calc(1.5em + 4px);
+      margin: 24px 0 0;
+      font-size: 0.8rem;
+      line-height: 1.5;
+    }
     .pill {
-      visibility: hidden;
-      width: fit-content;
-      margin: 24px auto 0;
       padding: 2px 12px;
       border-radius: 999px;
       background: var(--accent-soft);
       color: var(--accent);
-      font-size: 0.8rem;
-      line-height: 1.5;
+      white-space: nowrap;
     }
 
     .options { display: grid; gap: 10px; }
@@ -333,16 +342,17 @@
     }
 
     /* Text och knappar ligger i samma ruta, så rutan ändrar inte storlek när svaret visas */
-    .stack { display: grid; }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); }
     .stack > * { grid-area: 1 / 1; }
 
     /* Reserverar plats för synonymraden så att layouten inte hoppar mellan frågor */
-    .recall-text { align-items: center; min-height: 4.2rem; margin: -22px 0 24px; }
+    .recall-text { align-items: center; height: 5.4rem; margin: -22px 0 24px; }
     .recall-text > * { margin: 0; text-align: center; }
     .option span { min-width: 0; overflow-wrap: anywhere; }
-    .revealed .answer { overflow-wrap: anywhere; margin: 0; font: 600 1.8rem/1.2 var(--serif); color: var(--accent); }
+    .revealed :is(.answer, .alternatives) { display: flex; flex-direction: column; justify-content: center; }
+    .revealed .answer { height: 3rem; overflow-wrap: anywhere; margin: 0; font: 600 1.8rem/1.2 var(--serif); color: var(--accent); }
     .recall-text, .revealed { min-width: 0; width: 100%; }
-    .revealed .alternatives { min-height: 1.5em; margin: 6px 0 0; font-size: 0.95rem; color: var(--muted); overflow-wrap: anywhere; }
+    .revealed .alternatives { height: 2.25rem; line-height: 1.25; margin: 2px 0 0; font-size: 0.95rem; color: var(--muted); overflow-wrap: anywhere; }
 
     #recall .alternatives, #recall .grades { visibility: hidden; }
     #recall[data-revealed] :is(.alternatives, .grades) { visibility: visible; }
@@ -531,7 +541,7 @@
       </div>
       <div class="bar" aria-hidden="true"><div id="barFill"></div></div>
 
-      <p class="pill" id="pill"></p>
+      <div class="pills" id="pill"></div>
       <p class="word" id="word"></p>
 
       <!-- Igenkänning -->
@@ -761,8 +771,8 @@
   //   Finns en synonym som egen glosa med forms hämtas dess former automatiskt.
   //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
   //
-  // Fraser (category 'Fraser'): adjectives, nouns, verbs, adverbs, pronouns och
-  // numerals är id:n för beståndsdelarna. Frasen låses upp när alla har besvarats en gång,
+  // Fraser (category 'Fraser'): adjectives, nouns, verbs, adverbs, pronouns,
+  // numerals och prepositions är id:n för beståndsdelarna. Frasen låses upp när alla har besvarats en gång,
   // har egen stabilitet och frågas inte i Igenkänning. Rätt svar räknas även för
   // delarna. Ett id kan peka på en böjning ('en-vaska:genitiveSg'). Då är det
   // böjningen som måste ha besvarats och som får det rätta svaret, inte
@@ -772,7 +782,7 @@
   const idOf = word => word.id ?? word.swedish.main;
   const listOf = word => String(word.category ?? '').trim() || 'Övrigt';
   const isPhrase = word => listOf(word) === 'Fraser';
-  const PHRASE_PARTS = ['adjectives', 'nouns', 'verbs', 'adverbs', 'pronouns', 'numerals'];
+  const PHRASE_PARTS = ['adjectives', 'nouns', 'verbs', 'adverbs', 'pronouns', 'numerals', 'prepositions'];
   const textsIn = value => [value ?? []].flat().filter(v => typeof v === 'string' && v.trim());
 
   // Formerna i den ordning de låses upp. prompts: svenska frågor, label: svensk
@@ -1006,8 +1016,11 @@
   const cards = vocabulary.flatMap(word => {
     const base = baseCard(word);
     const own = [base, ...inflectedCards(word, base)];
-    // showCategory: true i glosan visar ordklassen ovanför frågan, även för böjningar
-    if (word.showCategory === true) own.forEach(card => { card.pill = card.category; });
+    // showCategory: true visar ordklassen och hint (t.ex. 'partitiv') visar sin text
+    // ovanför frågan, även för böjningar
+    own.forEach(card => {
+      card.pills = [word.showCategory === true && card.category, word.hint].filter(Boolean);
+    });
     return own;
   });
 
@@ -1341,22 +1354,27 @@
     document.body.dataset.screen = screen;
   }
 
-  // Krymper texten tills den ryms på en rad. Under MIN_FONT_PX blir den oläslig,
-  // så då får den radbrytas i stället.
-  const MIN_FONT_PX = 14;
-  function fitLine(element) {
+  // Krymper texten tills den ryms på en rad. Vid minPx får den i stället
+  // radbrytas, och krymper bara mer om raderna inte ryms på höjden.
+  function fitText(element, minPx = 18) {
     element.style.fontSize = '';
     element.style.whiteSpace = 'nowrap';
     let size = parseFloat(getComputedStyle(element).fontSize);
-    while (element.scrollWidth > element.clientWidth && size > MIN_FONT_PX) {
-      element.style.fontSize = `${--size}px`;
-    }
-    if (element.scrollWidth > element.clientWidth) element.style.whiteSpace = 'normal';
+    const shrink = () => { element.style.fontSize = `${--size}px`; };
+    const tooWide = () => element.scrollWidth > element.clientWidth;
+    const tooTall = () => element.scrollHeight > element.clientHeight + 2;
+    while (tooWide() && size > minPx) shrink();
+    if (!tooWide()) return;
+    element.style.whiteSpace = 'normal';
+    while (tooTall() && size > 10) shrink();
   }
   window.addEventListener('resize', () => {
     if ($('quizScreen').hidden) return;
-    fitLine($('word'));
-    if (!$('recall').hidden) fitLine($('revealed'));
+    fitText($('word'));
+    if (!$('recall').hidden) {
+      fitText($('revealed'));
+      fitText($('alternatives'), 12);
+    }
   });
 
   const setMessage = text => { $('startMessage').textContent = text; };
@@ -1595,9 +1613,13 @@
     $('counter').textContent = `Fråga ${index + 1} av ${questions.length}`;
     $('barFill').style.width = `${(index / questions.length) * 100}%`;
     $('word').textContent = question.prompt;
-    fitLine($('word'));
-    $('pill').textContent = question.card.pill ?? '\u00a0';
-    $('pill').style.visibility = question.card.pill ? 'visible' : 'hidden';
+    fitText($('word'));
+    $('pill').replaceChildren(...question.card.pills.map(text => {
+      const pill = document.createElement('span');
+      pill.className = 'pill';
+      pill.textContent = text;
+      return pill;
+    }));
     introduceWord();
     $('synonymTip').hidden = true;
 
@@ -1732,6 +1754,7 @@
     $('revealed').textContent = '?'; // byts mot svaret i reveal()
     $('revealed').style.fontSize = '';
     $('alternatives').textContent = shownAnswers(card).filter(answer => answer !== correctAnswer).join(' · ');
+    fitText($('alternatives'), 12);
     setRevealed(false);
     for (const id of ['gradeRight', 'gradeWrong']) {
       $(id).disabled = false;
@@ -1744,7 +1767,7 @@
     if (isRevealed()) return;
     $('revealed').textContent = currentQuestion().correctAnswer;
     setRevealed(true);
-    fitLine($('revealed'));
+    fitText($('revealed'));
     riseIn($('recall').querySelector('.revealed'));
   }
 
