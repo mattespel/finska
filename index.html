@@ -273,7 +273,21 @@
       font: 600 2.6rem/1.15 var(--serif);
       text-align: center;
       overflow-wrap: anywhere;
-      margin: 40px 0;
+      margin: 8px 0 40px;
+      white-space: nowrap; /* fitLine() krymper texten så att den ryms */
+    }
+
+    /* Tar plats även när den är dold, så att ordet inte hoppar mellan frågorna */
+    .pill {
+      visibility: hidden;
+      width: fit-content;
+      margin: 24px auto 0;
+      padding: 2px 12px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.8rem;
+      line-height: 1.5;
     }
 
     .options { display: grid; gap: 10px; }
@@ -327,6 +341,7 @@
     .recall-text > * { margin: 0; text-align: center; }
     .option span { min-width: 0; overflow-wrap: anywhere; }
     .revealed .answer { overflow-wrap: anywhere; margin: 0; font: 600 1.8rem/1.2 var(--serif); color: var(--accent); }
+    .recall-text, .revealed { min-width: 0; width: 100%; }
     .revealed .alternatives { min-height: 1.5em; margin: 6px 0 0; font-size: 0.95rem; color: var(--muted); overflow-wrap: anywhere; }
 
     #recall .alternatives, #recall .grades { visibility: hidden; }
@@ -436,7 +451,7 @@
     /* Kortbyte i Återkallning: det valda svaret studsar till, kortet glider ut
        och nästa glider in. Animationer, så att de syns även på pekskärmar. */
     #quizScreen[data-card="leaving"] .grade.chosen { animation: chosen-pop 0.25s ease-out; }
-    #quizScreen[data-card="leaving"] :is(#word, #recall) {
+    #quizScreen[data-card="leaving"] :is(#pill, #word, #recall) {
       animation: card-out 0.2s ease-in var(--leave-delay) forwards;
     }
     #quizScreen[data-card="entering"] #recall { animation: card-in 0.22s ease-out; }
@@ -516,6 +531,7 @@
       </div>
       <div class="bar" aria-hidden="true"><div id="barFill"></div></div>
 
+      <p class="pill" id="pill"></p>
       <p class="word" id="word"></p>
 
       <!-- Igenkänning -->
@@ -746,10 +762,10 @@
   //   impersonal: true (att regna) frågar "det regnar" och svaret saknar pronomen.
   //
   // Fraser (category 'Fraser'): adjectives, nouns, verbs, adverbs, pronouns och
-  // numerals är id:n för beståndsdelarna. Frasen låses upp när alla är stabila,
+  // numerals är id:n för beståndsdelarna. Frasen låses upp när alla har besvarats en gång,
   // har egen stabilitet och frågas inte i Igenkänning. Rätt svar räknas även för
   // delarna. Ett id kan peka på en böjning ('en-vaska:genitiveSg'). Då är det
-  // böjningen som måste vara stabil och som får det rätta svaret, inte
+  // böjningen som måste ha besvarats och som får det rätta svaret, inte
   // grundformen. Böjningar som appen inte följer (inessive, imperative osv.)
   // räknas till grundformen.
   //
@@ -989,7 +1005,10 @@
   };
   const cards = vocabulary.flatMap(word => {
     const base = baseCard(word);
-    return [base, ...inflectedCards(word, base)];
+    const own = [base, ...inflectedCards(word, base)];
+    // showCategory: true i glosan visar ordklassen ovanför frågan, även för böjningar
+    if (word.showCategory === true) own.forEach(card => { card.pill = card.category; });
+    return own;
   });
 
   // Frasernas delar kontrolleras först nu, när alla böjningar finns. Saknas en
@@ -1013,9 +1032,8 @@
     card.components = card.requires = [...new Set(parts)];
   }
 
-  // frastabell() i konsolen: de ord som ingår i minst antal fraser, oavsett i
-  // vilken form. Vid lika antal behålls ordningen i datafilerna.
-  const PRIORITY_ROWS = 100;
+  // frastabell() i konsolen: alla ord, sorterade efter hur många fraser de ingår
+  // i (minst först), oavsett i vilken form. Vid lika antal behålls ordningen i datafilerna.
   window.frastabell = () => {
     const words = wordCards.filter(card => !card.form);
     const links = new Map(words.map(card => [card.id, 0]));
@@ -1027,13 +1045,12 @@
     }
     const rows = [...words]
       .sort((a, b) => links.get(a.id) - links.get(b.id))
-      .slice(0, PRIORITY_ROWS)
       .map(card => ({
         Id: card.id, Svenska: card.label, Finska: card.answer,
         Ordlista: card.category, Fraser: links.get(card.id)
       }));
     const unused = [...links.values()].filter(count => count === 0).length;
-    console.log(`${unused} av ${links.size} ord saknar fras. De ${rows.length} med minst kopplingar:`);
+    console.log(`${unused} av ${links.size} ord saknar fras.`);
     console.table(rows);
   };
 
@@ -1060,10 +1077,11 @@
     return Boolean(entry) && recallNow(entry, now) >= SRS.knownRecall;
   };
 
-  // Upplåst när föregående form är tillräckligt stabil. Ett kort som redan har
-  // övats låses aldrig igen.
-  const isUnlocked = card => Boolean(progress[card.id]) ||
-    card.requires.every(id => progress[id]?.stability >= SRS.unlockStability);
+  // En böjning låses upp när föregående form är tillräckligt stabil, en fras när
+  // alla dess delar har besvarats minst en gång. Ett kort som redan har övats
+  // låses aldrig igen.
+  const isUnlocked = card => Boolean(progress[card.id]) || card.requires.every(id =>
+    card.components ? Boolean(progress[id]) : progress[id]?.stability >= SRS.unlockStability);
 
   // Urvalsvikt: stiger jämnt (exponentiellt) när recall sjunker, utan gränser.
   // 1 vid recall 1 och e^weightSteepness vid recall 0.
@@ -1323,6 +1341,24 @@
     document.body.dataset.screen = screen;
   }
 
+  // Krymper texten tills den ryms på en rad. Under MIN_FONT_PX blir den oläslig,
+  // så då får den radbrytas i stället.
+  const MIN_FONT_PX = 14;
+  function fitLine(element) {
+    element.style.fontSize = '';
+    element.style.whiteSpace = 'nowrap';
+    let size = parseFloat(getComputedStyle(element).fontSize);
+    while (element.scrollWidth > element.clientWidth && size > MIN_FONT_PX) {
+      element.style.fontSize = `${--size}px`;
+    }
+    if (element.scrollWidth > element.clientWidth) element.style.whiteSpace = 'normal';
+  }
+  window.addEventListener('resize', () => {
+    if ($('quizScreen').hidden) return;
+    fitLine($('word'));
+    if (!$('recall').hidden) fitLine($('revealed'));
+  });
+
   const setMessage = text => { $('startMessage').textContent = text; };
 
   function updateThemeLabel() {
@@ -1415,7 +1451,13 @@
   function updateMemoryBars() {
     const now = Date.now();
     document.querySelectorAll('#categoryList .wordlist').forEach(label => {
-      const average = memoryOf(unlockedIn(label.querySelector('input').value), now);
+      const list = label.querySelector('input').value;
+      const unlocked = unlockedIn(list);
+      const inList = cardsIn(list);
+      if (inList.every(card => card.components)) { // frasernas antal: (upplåsta/totalt)
+        label.querySelector('.name small').textContent = `(${unlocked.length}/${inList.length})`;
+      }
+      const average = memoryOf(unlocked, now);
       const level = BAR_LEVELS.filter(limit => average >= limit).length;
       const signal = label.querySelector('.signal');
       signal.querySelectorAll('i').forEach((bar, i) => bar.classList.toggle('on', i < level));
@@ -1553,6 +1595,9 @@
     $('counter').textContent = `Fråga ${index + 1} av ${questions.length}`;
     $('barFill').style.width = `${(index / questions.length) * 100}%`;
     $('word').textContent = question.prompt;
+    fitLine($('word'));
+    $('pill').textContent = question.card.pill ?? '\u00a0';
+    $('pill').style.visibility = question.card.pill ? 'visible' : 'hidden';
     introduceWord();
     $('synonymTip').hidden = true;
 
@@ -1685,6 +1730,7 @@
 
   function renderRecall({ card, correctAnswer }) {
     $('revealed').textContent = '?'; // byts mot svaret i reveal()
+    $('revealed').style.fontSize = '';
     $('alternatives').textContent = shownAnswers(card).filter(answer => answer !== correctAnswer).join(' · ');
     setRevealed(false);
     for (const id of ['gradeRight', 'gradeWrong']) {
@@ -1698,6 +1744,7 @@
     if (isRevealed()) return;
     $('revealed').textContent = currentQuestion().correctAnswer;
     setRevealed(true);
+    fitLine($('revealed'));
     riseIn($('recall').querySelector('.revealed'));
   }
 
