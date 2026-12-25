@@ -2015,13 +2015,22 @@ export const vocabulary = [
     forms: { present1sg: 'saan luvan', past3sg: 'sai luvan', perfectParticiple: 'saanut luvan' },
     multipleChoice: ['antaa lupa', 'saada apua', 'luvata'] },
   { id: 'att-tycka-om',
-    category: 'Verb', difficulty: 0.6, swedish: { main: 'jag tycker om det' },
-    finnish: { main: 'minä pidän siitä', synonyms: [] },
-    multipleChoice: ['minä pidän sitä', 'minä pidän sen', 'minä pidän sille'] },
+    category: 'Verb', difficulty: 0.6, swedish: {
+      main: 'tycka om',
+      forms: { present1sg: 'tycker om', past3sg: 'tyckte om', perfectParticiple: 'tyckt om' }
+    },
+    finnish: { main: 'pitää', synonyms: [] },
+    forms: { present1sg: 'pidän', past3sg: 'piti', perfectParticiple: 'pitänyt' },
+    multipleChoice: ['pitää', 'puhua', 'pestä'] },
+
   { id: 'att-gilla',
-    category: 'Verb', difficulty: 0.45, swedish: { main: 'jag gillar det' },
-    finnish: { main: 'minä tykkään siitä', synonyms: [] },
-    multipleChoice: ['minä tykkään sitä', 'minä tykkään sen', 'minä tykkään sille'] },
+    category: 'Verb', difficulty: 0.45, swedish: {
+      main: 'gilla',
+      forms: { present1sg: 'gillar', past3sg: 'gillade', perfectParticiple: 'gillat' }
+    },
+    finnish: { main: 'tykätä', synonyms: [] },
+    forms: { present1sg: 'tykkään', past3sg: 'tykkäsi', perfectParticiple: 'tykännyt' },
+    multipleChoice: ['tykätä', 'tietää', 'tuntea'] },
   { id: 'att-traffa',
     category: 'Verb', difficulty: 0.65, swedish: {
       main: 'att träffa',
@@ -2671,9 +2680,13 @@ export const vocabulary = [
     forms: { present1sg: 'ihmettelen', past3sg: 'ihmetteli', perfectParticiple: 'ihmetellyt' },
     multipleChoice: ['ihailla', 'ihastella', 'ihastua'] },
   { id: 'att-njuta',
-    category: 'Verb', difficulty: 0.4, swedish: { main: 'jag njuter av det' },
-    finnish: { main: 'minä nautin siitä', synonyms: [] },
-    multipleChoice: ['minä nautin sitä', 'minä nautin sen', 'minä nautin sille'] },
+    category: 'Verb', difficulty: 0.4, swedish: {
+      main: 'njuta av',
+      forms: { present1sg: 'njuter av', past3sg: 'njöt av', perfectParticiple: 'njutit av' }
+    },
+    finnish: { main: 'nauttia', synonyms: [] },
+    forms: { present1sg: 'nautin', past3sg: 'nautti', perfectParticiple: 'nauttinut' },
+    multipleChoice: ['nauttia', 'nukkua', 'nousta'] },
   { id: 'att-ha-roligt',
     category: 'Verb', difficulty: 0.55, swedish: {
       main: 'att ha roligt',
@@ -2979,9 +2992,13 @@ export const vocabulary = [
     forms: { present1sg: 'kosken', past3sg: 'koski', perfectParticiple: 'koskenut' },
     multipleChoice: ['koskettaa', 'koska', 'kosia'] },
   { id: 'att-gripa',
-    category: 'Verb', difficulty: 0.45, swedish: { main: 'jag griper tag i det' },
-    finnish: { main: 'minä tartun siihen', synonyms: [] },
-    multipleChoice: ['minä tartun sitä', 'minä tartun sen', 'minä tartun siitä'] },
+    category: 'Verb', difficulty: 0.45, swedish: {
+      main: 'gripa tag i',
+      forms: { present1sg: 'griper tag i', past3sg: 'grep tag i', perfectParticiple: 'gripit tag i' }
+    },
+    finnish: { main: 'tarttua', synonyms: [] },
+    forms: { present1sg: 'tartun', past3sg: 'tarttui', perfectParticiple: 'tarttunut' },
+    multipleChoice: ['tarttua', 'tarkoittaa', 'tarvita'] },
   { id: 'att-stangas',
     category: 'Verb', difficulty: 0.7, swedish: {
       main: 'att stängas',
