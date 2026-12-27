@@ -40,6 +40,9 @@
       --incorrect-bg: #fae3e1; --incorrect-line: #cf5a52; --incorrect-text: #8f2a24;
       --due-bg: #fdefdd;       --due-line: #d98a3d;       --due-text: #7a4410;
 
+      /* Guld för "Lätt", samma i båda teman */
+      --gold: #e9b424; --gold-light: #ffe58a; --gold-line: #a87708; --gold-text: #3d2900;
+
       --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
       --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     }
@@ -377,19 +380,25 @@
     /* Håll in "Rätt": knappen blir "Lätt". touch-action och callout hindrar
        telefonen från att tolka det långa trycket som något annat. */
     #gradeRight { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    /* Medan "Rätt" hålls in fylls knappen med guld. Fyllningen börjar lite
+       försenat, så att den inte blinkar till vid ett vanligt tryck. */
+    .grade.correct.holding {
+      background: linear-gradient(90deg, color-mix(in srgb, var(--gold), transparent 70%), color-mix(in srgb, var(--gold), transparent 45%)) left / 0% 100% no-repeat, var(--tone-bg);
+      animation: hold-fill calc(var(--hold) - 250ms) linear 250ms forwards;
+    }
+    @keyframes hold-fill { to { background-size: 100% 100%, auto; } }
     .grade.correct.easy {
-      --tone-line: var(--accent); --tone-text: var(--on-accent);
-      --shine: color-mix(in srgb, var(--accent), white 35%);
+      --tone-line: var(--gold-line); --tone-text: var(--gold-text);
       position: relative;
-      background: linear-gradient(110deg, var(--accent) 40%, var(--shine) 50%, var(--accent) 60%) 100% 0 / 250% 100%;
-      box-shadow: 0 0 0 3px var(--accent-soft), 0 4px 18px color-mix(in srgb, var(--accent), transparent 45%);
+      background: linear-gradient(110deg, var(--gold) 38%, #fff6c9 50%, var(--gold) 62%) 100% 0 / 250% 100%;
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold), transparent 65%), 0 4px 18px color-mix(in srgb, var(--gold), transparent 40%);
       animation: easy-pop 0.4s ease-out, easy-shine 1.2s linear infinite;
     }
     /* Gnistor som slår ut ur knappens hörn */
     .grade.easy::before, .grade.easy::after {
       content: '✦';
       position: absolute;
-      color: var(--accent);
+      color: var(--gold);
       line-height: 1;
       pointer-events: none;
       animation: sparkle 0.5s ease-out backwards;
@@ -426,8 +435,9 @@
       color: var(--tone-text, var(--text));
     }
 
-    /* "Lätta" svar är blå på resultatsidan */
-    .result-row.easy { --tone-bg: var(--accent-soft); --tone-line: var(--accent); --tone-text: var(--accent); }
+    /* "Lätta" svar är guldiga på resultatsidan. Metallglansen skiljer dem från
+       de blekgula "nästan rätt". */
+    .result-row.easy { --tone-line: var(--gold-line); --tone-text: var(--gold-text); --tone-bg: linear-gradient(110deg, var(--gold), var(--gold-light) 50%, var(--gold)); }
 
     /* Färgad status på svarsalternativ, inmatning och resultatrader */
     :is(.option, .answer-input, .result-row):is(.correct, .almost, .incorrect, .easy) {
@@ -1826,36 +1836,64 @@
   // Håll in "Rätt" för "Lätt". Svaret räknas när man släpper över knappen;
   // drar man bort fingret eller muspekaren först ångras det.
   let holdTimer;
+  let holdPointer = null; // pekaren som håller knappen nere
 
   function resetEasy() {
     clearTimeout(holdTimer);
-    $('gradeRight').classList.remove('easy');
+    // Utan detta räknas ett släpp utanför knappen ändå som ett klick
+    if ($('gradeRight').hasPointerCapture(holdPointer)) $('gradeRight').releasePointerCapture(holdPointer);
+    holdPointer = null;
+    $('gradeRight').classList.remove('holding', 'easy');
     $('gradeRight').textContent = 'Rätt';
+  }
+
+  // Lite marginal, så att ett finger på kanten inte ångrar av misstag
+  function overButton({ clientX, clientY }) {
+    const box = $('gradeRight').getBoundingClientRect();
+    const slack = 12;
+    return clientX >= box.left - slack && clientX <= box.right + slack &&
+      clientY >= box.top - slack && clientY <= box.bottom + slack;
   }
 
   function startHold(event) {
     if (event.button !== 0 || session.answered) return;
     resetEasy();
+    holdPointer = event.pointerId;
+    // Knappen får alla pekarens händelser, även om den släpps utanför
+    $('gradeRight').setPointerCapture(event.pointerId);
+    $('gradeRight').style.setProperty('--hold', `${EASY_HOLD}ms`);
+    $('gradeRight').classList.add('holding');
     holdTimer = setTimeout(() => {
-      $('gradeRight').classList.add('easy');
+      $('gradeRight').classList.replace('holding', 'easy');
       $('gradeRight').textContent = 'Lätt';
     }, EASY_HOLD);
   }
 
+  function moveHold(event) {
+    if (event.pointerId === holdPointer && !overButton(event)) resetEasy();
+  }
+
   function endHold(event) {
-    clearTimeout(holdTimer);
-    const box = $('gradeRight').getBoundingClientRect();
-    const inside = event.clientX >= box.left && event.clientX <= box.right &&
-      event.clientY >= box.top && event.clientY <= box.bottom;
-    if (!inside) resetEasy();
-    // Besvaras här, eftersom ett långt tryck inte alltid ger något klick
-    else if ($('gradeRight').classList.contains('easy')) grade(1, true);
+    if (event.pointerId !== holdPointer) return;
+    const easy = $('gradeRight').classList.contains('easy');
+    if (!easy || !overButton(event)) resetEasy(); // ett kort tryck räknas av onclick
+    else {
+      // Besvaras här, eftersom ett långt tryck inte alltid ger något klick
+      holdPointer = null;
+      grade(1, true);
+    }
+  }
+
+  // Trycket bröts utan att knappen släpptes: visa "Rätt" igen
+  function abortHold(event) {
+    if (event.pointerId === holdPointer) resetEasy();
   }
 
   // Självbedömning
   function grade(points, easy = false) {
     if (!submit(points, DELAY.recall, easy)) return;
     clearTimeout(holdTimer);
+    $('gradeRight').classList.remove('holding');
     $('gradeRight').disabled = $('gradeWrong').disabled = true;
     $(points === 1 ? 'gradeRight' : 'gradeWrong').classList.add('chosen');
     // Utglidningen slutar precis när nästa kort visas
@@ -2071,9 +2109,11 @@
   $('gradeRight').onclick = () => grade(1);
   $('gradeRight').onpointerdown = startHold;
   $('gradeRight').onpointerup = endHold;
-  $('gradeRight').onpointercancel = resetEasy;
-  // Musen dras bort medan knappen hålls nere
-  $('gradeRight').onpointerleave = event => { if (event.buttons) resetEasy(); };
+  $('gradeRight').onpointermove = moveHold;
+  $('gradeRight').onpointercancel = abortHold;
+  $('gradeRight').onlostpointercapture = abortHold;
+  // Fönstret tappar fokus mitt i trycket: då kommer släppet kanske aldrig fram
+  addEventListener('blur', () => { if (holdPointer !== null) resetEasy(); });
   $('gradeRight').oncontextmenu = event => event.preventDefault();
   $('gradeWrong').onclick = () => grade(0);
   $('submitButton').onclick = checkTyped;
