@@ -357,7 +357,7 @@ export const vocabulary = [
     multipleChoice: ['antaa', 'aueta', 'ajaa'] },
   { id: 'att-borja',
     category: 'Verb', difficulty: 0.25, swedish: {
-      main: 'att börja',
+      main: 'att börja (något)',
       forms: { present1sg: 'börjar', past3sg: 'började', perfectParticiple: 'börjat' }
     },
     finnish: { main: 'aloittaa', synonyms: [] },
@@ -820,7 +820,7 @@ export const vocabulary = [
     id: 'att-sluta-intransitiv',
     category: 'Verb', difficulty: 0.3,
     swedish: {
-      main: 'att sluta',
+      main: 'att sluta (ta slut)',
       forms: { present1sg: 'slutar', past3sg: 'slutade', perfectParticiple: 'slutat' }
     },
     finnish: { main: 'loppua', synonyms: ['päättyä'] },
@@ -1738,12 +1738,12 @@ export const vocabulary = [
  
   // 2) Ljud
   { id: 'att-surra',
-    category: 'Verb', difficulty: 0.65, swedish: {
+    category: 'Verb', difficulty: 0.65, impersonal: true, swedish: {
       main: 'att surra',
       forms: { present1sg: 'surrar', past3sg: 'surrade', perfectParticiple: 'surrat' }
     },
     finnish: { main: 'surista', synonyms: ['hurista'] },
-    forms: { present1sg: ['surisen', 'hurisen'], past3sg: ['surisi', 'hurisi'], perfectParticiple: ['surissut', 'hurissut'] },
+    forms: { present1sg: ['surisee', 'hurisee'], past3sg: ['surisi', 'hurisi'], perfectParticiple: ['surissut', 'hurissut'] },
     multipleChoice: ['surra', 'suhista', 'sorista'] },
   { id: 'att-pipa',
     category: 'Verb', difficulty: 0.6, swedish: {
@@ -1754,36 +1754,36 @@ export const vocabulary = [
     forms: { present1sg: ['piippaan', 'piipitän'], past3sg: ['piippasi', 'piipitti'], perfectParticiple: ['piipannut', 'piipittänyt'] },
     multipleChoice: ['viheltää', 'piirtää', 'kiljua'] },
   { id: 'att-knarra',
-    category: 'Verb', difficulty: 0.65, swedish: {
+    category: 'Verb', difficulty: 0.65, impersonal: true, swedish: {
       main: 'att knarra',
       forms: { present1sg: 'knarrar', past3sg: 'knarrade', perfectParticiple: 'knarrat' }
     },
     finnish: { main: 'narista', synonyms: ['natista'] },
-    forms: { present1sg: ['narisen', 'natisen'], past3sg: ['narisi', 'natisi'], perfectParticiple: ['narissut', 'natissut'] },
+    forms: { present1sg: ['narisee', 'natisee'], past3sg: ['narisi', 'natisi'], perfectParticiple: ['narissut', 'natissut'] },
     multipleChoice: ['nauraa', 'rahista', 'murista'] },
   { id: 'att-skramla',
-    category: 'Verb', difficulty: 0.6, swedish: {
+    category: 'Verb', difficulty: 0.6, impersonal: true, swedish: {
       main: 'att skramla',
       forms: { present1sg: 'skramlar', past3sg: 'skramlade', perfectParticiple: 'skramlat' }
     },
     finnish: { main: 'kolista', synonyms: ['rämistä'] },
-    forms: { present1sg: ['kolisen', 'rämisen'], past3sg: ['kolisi', 'rämisi'], perfectParticiple: ['kolissut', 'rämissyt'] },
+    forms: { present1sg: ['kolisee', 'rämisee'], past3sg: ['kolisi', 'rämisi'], perfectParticiple: ['kolissut', 'rämissyt'] },
     multipleChoice: ['kolhia', 'jyristä', 'kahista'] },
   { id: 'att-frasa',
-    category: 'Verb', difficulty: 0.65, swedish: {
+    category: 'Verb', difficulty: 0.65, impersonal: true, swedish: {
       main: 'att fräsa',
       forms: { present1sg: 'fräser', past3sg: 'fräste', perfectParticiple: 'fräst' }
     },
     finnish: { main: 'sihistä', synonyms: ['tiristä'] },
-    forms: { present1sg: ['sihisen', 'tirisen'], past3sg: ['sihisi', 'tirisi'], perfectParticiple: ['sihissyt', 'tirissyt'] },
+    forms: { present1sg: ['sihisee', 'tirisee'], past3sg: ['sihisi', 'tirisi'], perfectParticiple: ['sihissyt', 'tirissyt'] },
     multipleChoice: ['sihdata', 'kihistä', 'supista'] },
   { id: 'att-brusa',
-    category: 'Verb', difficulty: 0.55, swedish: {
+    category: 'Verb', difficulty: 0.55, impersonal: true, swedish: {
       main: 'att brusa',
       forms: { present1sg: 'brusar', past3sg: 'brusade', perfectParticiple: 'brusat' }
     },
     finnish: { main: 'kohista', synonyms: ['humista'] },
-    forms: { present1sg: ['kohisen', 'humisen'], past3sg: ['kohisi', 'humisi'], perfectParticiple: ['kohissut', 'humissut'] },
+    forms: { present1sg: ['kohisee', 'humisee'], past3sg: ['kohisi', 'humisi'], perfectParticiple: ['kohissut', 'humissut'] },
     multipleChoice: ['kohota', 'kuiskata', 'pauhata'] },
  
   // 3) Rörelse
@@ -1862,12 +1862,12 @@ export const vocabulary = [
  
   // 4) Ljus, värme och knaster
   { id: 'att-blinka',
-    category: 'Verb', difficulty: 0.6, swedish: {
+    category: 'Verb', difficulty: 0.6, impersonal: true, swedish: {
       main: 'att blinka (om ljus)',
       forms: { present1sg: 'blinkar', past3sg: 'blinkade', perfectParticiple: 'blinkat' }
     },
     finnish: { main: 'vilkkua', synonyms: [] },
-    forms: { present1sg: 'vilkun', past3sg: 'vilkkui', perfectParticiple: 'vilkkunut' },
+    forms: { present1sg: 'vilkkuu', past3sg: 'vilkkui', perfectParticiple: 'vilkkunut' },
     multipleChoice: ['vilkuttaa', 'vilkaista', 'vilistä'] },
   { id: 'att-gloda',
     category: 'Verb', difficulty: 0.65, swedish: {
@@ -1878,28 +1878,28 @@ export const vocabulary = [
     forms: { present1sg: 'hehkun', past3sg: 'hehkui', perfectParticiple: 'hehkunut' },
     multipleChoice: ['hehkuttaa', 'loistaa', 'palaa'] },
   { id: 'att-gnistra',
-    category: 'Verb', difficulty: 0.55, swedish: {
+    category: 'Verb', difficulty: 0.55, impersonal: true, swedish: {
       main: 'att gnistra',
       forms: { present1sg: 'gnistrar', past3sg: 'gnistrade', perfectParticiple: 'gnistrat' }
     },
     finnish: { main: 'kimaltaa', synonyms: ['säihkyä', 'kipinöidä'] },
-    forms: { present1sg: ['kimallan', 'säihkyn', 'kipinöin'], past3sg: ['kimalsi', 'säihkyi', 'kipinöi'], perfectParticiple: ['kimaltanut', 'säihkynyt', 'kipinöinyt'] },
+    forms: { present1sg: ['kimaltaa', 'säihkyy', 'kipinöi'], past3sg: ['kimalsi', 'säihkyi', 'kipinöi'], perfectParticiple: ['kimaltanut', 'säihkynyt', 'kipinöinyt'] },
     multipleChoice: ['kimittää', 'kiillottaa', 'kiristää'] },
   { id: 'att-koka',
-    category: 'Verb', difficulty: 0.5, swedish: {
+    category: 'Verb', difficulty: 0.5, impersonal: true, swedish: {
       main: 'att koka (om vatten)',
       forms: { present1sg: 'kokar', past3sg: 'kokade', perfectParticiple: 'kokat' }
     },
     finnish: { main: 'kiehua', synonyms: [] },
-    forms: { present1sg: 'kiehun', past3sg: 'kiehui', perfectParticiple: 'kiehunut' },
+    forms: { present1sg: 'kiehuu', past3sg: 'kiehui', perfectParticiple: 'kiehunut' },
     multipleChoice: ['keittää', 'kiehtoa', 'kiehnätä'] },
   { id: 'att-spraka',
-    category: 'Verb', difficulty: 0.55, swedish: {
+    category: 'Verb', difficulty: 0.55, impersonal: true, swedish: {
       main: 'att spraka',
       forms: { present1sg: 'sprakar', past3sg: 'sprakade', perfectParticiple: 'sprakat' }
     },
     finnish: { main: 'rätistä', synonyms: ['räiskyä'] },
-    forms: { present1sg: ['rätisen', 'räiskyn'], past3sg: ['rätisi', 'räiskyi'], perfectParticiple: ['rätissyt', 'räiskynyt'] },
+    forms: { present1sg: ['rätisee', 'räiskyy'], past3sg: ['rätisi', 'räiskyi'], perfectParticiple: ['rätissyt', 'räiskynyt'] },
     multipleChoice: ['rähistä', 'ratketa', 'räpytellä'] },
  
   // 5) Formförändring
@@ -1936,12 +1936,12 @@ export const vocabulary = [
     forms: { present1sg: 'taivun', past3sg: 'taipui', perfectParticiple: 'taipunut' },
     multipleChoice: ['taivuttaa', 'taittaa', 'tarttua'] },
   { id: 'att-rosta',
-    category: 'Verb', difficulty: 0.65, swedish: {
+    category: 'Verb', difficulty: 0.65, impersonal: true, swedish: {
       main: 'att rosta (bli rostig)',
       forms: { present1sg: 'rostar', past3sg: 'rostade', perfectParticiple: 'rostat' }
     },
     finnish: { main: 'ruostua', synonyms: [] },
-    forms: { present1sg: 'ruostun', past3sg: 'ruostui', perfectParticiple: 'ruostunut' },
+    forms: { present1sg: 'ruostuu', past3sg: 'ruostui', perfectParticiple: 'ruostunut' },
     multipleChoice: ['roskata', 'ruskistua', 'paahtaa'] },
   { id: 'att-flagna',
     category: 'Verb', difficulty: 0.45, swedish: {
@@ -2021,16 +2021,16 @@ export const vocabulary = [
     },
     finnish: { main: 'pitää', synonyms: [] },
     forms: { present1sg: 'pidän', past3sg: 'piti', perfectParticiple: 'pitänyt' },
-    multipleChoice: ['pitää', 'puhua', 'pestä'] },
+    multipleChoice: ['pidellä', 'puhua', 'pestä'] },
 
   { id: 'att-gilla',
     category: 'Verb', difficulty: 0.45, swedish: {
-      main: 'gilla',
+      main: 'att gilla (vardagligt)',
       forms: { present1sg: 'gillar', past3sg: 'gillade', perfectParticiple: 'gillat' }
     },
     finnish: { main: 'tykätä', synonyms: [] },
     forms: { present1sg: 'tykkään', past3sg: 'tykkäsi', perfectParticiple: 'tykännyt' },
-    multipleChoice: ['tykätä', 'tietää', 'tuntea'] },
+    multipleChoice: ['tykyttää', 'tietää', 'tuntea'] },
   { id: 'att-traffa',
     category: 'Verb', difficulty: 0.65, swedish: {
       main: 'att träffa',
@@ -2065,7 +2065,7 @@ export const vocabulary = [
     multipleChoice: ['lähettää', 'lähestyä', 'lohjeta'] },
   { id: 'att-stanna',
     category: 'Verb', difficulty: 0.35, swedish: {
-      main: 'att stanna',
+      main: 'att stanna (sluta röra sig)',
       forms: { present1sg: 'stannar', past3sg: 'stannade', perfectParticiple: 'stannat' }
     },
     finnish: { main: 'pysähtyä', synonyms: [] },
@@ -2222,7 +2222,7 @@ export const vocabulary = [
   { id: 'att-laga',
     category: 'Verb', difficulty: 0.45, swedish: {
       main: 'att laga (tillreda)',
-      forms: { present1sg: 'tillreder', past3sg: 'tillredde', perfectParticiple: 'tillrett' }
+      forms: { present1sg: 'lagar', past3sg: 'lagade', perfectParticiple: 'lagat' }
     },
     finnish: { main: 'valmistaa', synonyms: [] },
     forms: { present1sg: 'valmistan', past3sg: 'valmisti', perfectParticiple: 'valmistanut' },
@@ -2349,7 +2349,7 @@ export const vocabulary = [
     multipleChoice: ['kääntyä', 'käyttää', 'vääntää'] },
   { id: 'att-vanda',
     category: 'Verb', difficulty: 0.45, swedish: {
-      main: 'att vända',
+      main: 'att vända (sig om)',
       forms: { present1sg: 'vänder', past3sg: 'vände', perfectParticiple: 'vänt' }
     },
     finnish: { main: 'kääntyä', synonyms: [] },
@@ -2549,7 +2549,7 @@ export const vocabulary = [
     multipleChoice: ['kiinnittyä', 'kiinnostaa', 'kiihdyttää'] },
   { id: 'att-oka',
     category: 'Verb', difficulty: 0.5, swedish: {
-      main: 'att öka',
+      main: 'att öka (något)',
       forms: { present1sg: 'ökar', past3sg: 'ökade', perfectParticiple: 'ökat' }
     },
     finnish: { main: 'lisätä', synonyms: [] },
@@ -2557,7 +2557,7 @@ export const vocabulary = [
     multipleChoice: ['lisääntyä', 'liittää', 'liioitella'] },
   { id: 'att-minska',
     category: 'Verb', difficulty: 0.35, swedish: {
-      main: 'att minska',
+      main: 'att minska (något)',
       forms: { present1sg: 'minskar', past3sg: 'minskade', perfectParticiple: 'minskat' }
     },
     finnish: { main: 'vähentää', synonyms: [] },
@@ -2686,7 +2686,7 @@ export const vocabulary = [
     },
     finnish: { main: 'nauttia', synonyms: [] },
     forms: { present1sg: 'nautin', past3sg: 'nautti', perfectParticiple: 'nauttinut' },
-    multipleChoice: ['nauttia', 'nukkua', 'nousta'] },
+    multipleChoice: ['nauraa', 'nukkua', 'nousta'] },
   { id: 'att-ha-roligt',
     category: 'Verb', difficulty: 0.55, swedish: {
       main: 'att ha roligt',
@@ -2797,7 +2797,7 @@ export const vocabulary = [
     multipleChoice: ['hiihtää', 'hikottaa', 'hiekoittaa'] },
   { id: 'att-frysa',
     category: 'Verb', difficulty: 0.4, swedish: {
-      main: 'att frysa',
+      main: 'att frysa (känna kyla)',
       forms: { present1sg: 'fryser', past3sg: 'frös', perfectParticiple: 'frusit' }
     },
     finnish: { main: 'palella', synonyms: [] },
@@ -2961,7 +2961,7 @@ export const vocabulary = [
     multipleChoice: ['jäädyttää', 'jäädä', 'jäykistyä'] },
   { id: 'att-torka',
     category: 'Verb', difficulty: 0.4, swedish: {
-      main: 'att torka',
+      main: 'att torka (bli torr)',
       forms: { present1sg: 'torkar', past3sg: 'torkade', perfectParticiple: 'torkat' }
     },
     finnish: { main: 'kuivua', synonyms: [] },
@@ -2998,7 +2998,7 @@ export const vocabulary = [
     },
     finnish: { main: 'tarttua', synonyms: [] },
     forms: { present1sg: 'tartun', past3sg: 'tarttui', perfectParticiple: 'tarttunut' },
-    multipleChoice: ['tarttua', 'tarkoittaa', 'tarvita'] },
+    multipleChoice: ['tartuttaa', 'tarkoittaa', 'tarvita'] },
   { id: 'att-stangas',
     category: 'Verb', difficulty: 0.7, swedish: {
       main: 'att stängas',
