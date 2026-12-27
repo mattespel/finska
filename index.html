@@ -371,6 +371,18 @@
     .grade:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--tone-line); }
     .grade:disabled:not(.chosen) { opacity: 0.4; }
 
+    /* "Nja" är neutralt grå, så att det inte känns som ett misslyckande */
+    .grade.unsure { --tone-bg: var(--sunken); --tone-line: var(--faint); --tone-text: var(--text); }
+
+    /* Håll in "Rätt": knappen blir "Lätt". touch-action och callout hindrar
+       telefonen från att tolka det långa trycket som något annat. */
+    #gradeRight { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .grade.correct.easy {
+      --tone-bg: var(--accent); --tone-line: var(--accent); --tone-text: var(--on-accent);
+      animation: easy-pop 0.3s ease-out;
+    }
+    @keyframes easy-pop { 50% { transform: scale(1.1); } }
+
     .answer-input {
       display: block;
       width: 100%;
@@ -558,8 +570,8 @@
         <div class="stack">
           <button class="secondary" id="revealButton" type="button">Visa svaret</button>
           <div class="grades">
-            <button class="grade incorrect" id="gradeWrong" type="button">Jag hade fel</button>
-            <button class="grade correct" id="gradeRight" type="button">Jag hade rätt</button>
+            <button class="grade unsure" id="gradeWrong" type="button">Nja</button>
+            <button class="grade correct" id="gradeRight" type="button">Rätt</button>
           </div>
         </div>
       </div>
@@ -617,6 +629,9 @@
   // Paus före nästa fråga, i millisekunder
   const DELAY = { correct: 1000, other: 2000, recall: 800, typedWrong: 3500 };
 
+  // Så länge ska "Rätt" hållas in för att bli "Lätt", i millisekunder
+  const EASY_HOLD = 500;
+
   // Betänketid i Igenkänning innan svarsalternativen visas, i millisekunder
   const OPTIONS_DELAY = 900;
 
@@ -640,6 +655,7 @@
     gain: { recognition: 2.5, recall: 3.0, production: 3.5 },
     almostGain: 2.0,          // "nästan rätt" ger en mindre ökning
     minGain: 0.10,            // minsta ökning (+10 %), även vid omedelbar repetition
+    easyBoost: 2,             // "Lätt" ger så här många gånger större ökning
 
     // Startstabilitet (dagar) efter första mötet
     firstStability: { recognition: 2.5, recall: 3.0, production: 3.5 },
@@ -894,14 +910,16 @@
       const variants = [...new Set(verbs.flatMap(verb => textsIn(verb?.forms?.[form])))];
       const [main, ...others] = variants;
       const id = `${idOf(word)}:${form}`;
+      // Förtydligandet följer med frågan, om inte formen redan har en parentes
+      const hint = hintOf(swedishForm) ? '' : hintOf(word.swedish.main);
 
       cards.push({
         id,
         baseId: idOf(word),
         category: listOf(word),
         difficulty: word.difficulty,
-        label: rule.label(swedishForm),
-        prompts: rule.prompts(swedishForm),
+        label: rule.label(swedishForm) + hint,
+        prompts: rule.prompts(swedishForm).map(prompt => prompt + hint),
         answer: rule.answer(main),
         synonyms: others.map(rule.answer),
         hidden: rule.hidden ? variants.map(rule.hidden) : [],
@@ -1006,6 +1024,13 @@
     if (isPhrase(word)) {
       const parts = PHRASE_PARTS.flatMap(key => word[key] ?? []);
       base.components = base.requires = [...new Set(parts)]; // kontrolleras nedan
+      // minä, sinä, me och te får utelämnas, eftersom verbet visar personen.
+      // Inte sist i frasen eller efter "kuin" ("minä myös", "nopeammin kuin minä")
+      if (word.id !== 'jag-ocksa') {
+        base.hidden = [base.answer, ...base.synonyms]
+          .map(text => text.replace(/(?<!kuin)(^|\s)(minä|sinä|me|te) (?=\S)/g, '$1'))
+          .filter(text => text !== base.answer);
+      }
       return [];
     }
     if (isNoun(word)) return nounCards(word, nounsByFinnish);
@@ -1141,12 +1166,14 @@
   }
 
   // Uppdaterar ett korts framsteg efter ett svar. points: 1, 0.5 eller 0.
-  //   rätt/nästan: S_ny = S × [1 + max(minGain, (G − 1)(1 − R))]
+  //   rätt/nästan: S_ny = S × [1 + B × max(minGain, (G − 1)(1 − R))]
+  //                B = easyBoost vid "Lätt", annars 1
   //   fel:         S_ny = max(minStability, S × lapseFactor)
-  function updateEntry(entry, points, mode, now) {
+  function updateEntry(entry, points, mode, now, easy = false) {
+    const boost = easy ? SRS.easyBoost : 1;
     if (!entry) { // första mötet: fast startstabilitet
       const stability =
-        points === 1 ? SRS.firstStability[mode] :
+        points === 1 ? SRS.firstStability[mode] * boost :
         points === 0.5 ? SRS.firstAlmost : SRS.minStability;
       const fresh = { stability, lastSeen: now, firstSeen: now, days: 1, reps: points ? 1 : 0, lapses: points ? 0 : 1 };
       if (!points) fresh.failed = true;
@@ -1161,7 +1188,7 @@
       // Ju mer som hunnit glömmas, desto större ökning
       const r = recallProbability(entry, now);
       const gain = points === 1 ? SRS.gain[mode] : SRS.almostGain;
-      const factor = 1 + Math.max(SRS.minGain, (gain - 1) * (1 - r));
+      const factor = 1 + boost * Math.max(SRS.minGain, (gain - 1) * (1 - r));
       entry.stability = Math.min(SRS.maxStability, entry.stability * factor);
       entry.reps++;
       delete entry.failed;
@@ -1629,7 +1656,7 @@
 
   // Registrerar svaret och går vidare efter en paus.
   // Returnerar false om frågan redan var besvarad.
-  function submit(points, delay = points === 1 ? DELAY.correct : DELAY.other) {
+  function submit(points, delay = points === 1 ? DELAY.correct : DELAY.other, easy = false) {
     if (session.answered) return false;
     session.answered = true;
 
@@ -1642,7 +1669,7 @@
     const parts = points ? card.components ?? [] : [];
     for (const id of [card.id, ...parts]) {
       const before = progress[id] ? { ...progress[id] } : null;
-      progress[id] = updateEntry(progress[id], points, session.mode, now);
+      progress[id] = updateEntry(progress[id], points, session.mode, now, easy);
       if (LOG_STABILITY) logStability(id, before, progress[id], points, session.mode, now);
     }
     saveProgress();
@@ -1760,6 +1787,7 @@
       $(id).disabled = false;
       $(id).classList.remove('chosen');
     }
+    resetEasy();
     $('revealButton').focus();
   }
 
@@ -1771,9 +1799,39 @@
     riseIn($('recall').querySelector('.revealed'));
   }
 
+  // Håll in "Rätt" för "Lätt". Svaret räknas när man släpper över knappen;
+  // drar man bort fingret eller muspekaren först ångras det.
+  let holdTimer;
+
+  function resetEasy() {
+    clearTimeout(holdTimer);
+    $('gradeRight').classList.remove('easy');
+    $('gradeRight').textContent = 'Rätt';
+  }
+
+  function startHold(event) {
+    if (event.button !== 0 || session.answered) return;
+    resetEasy();
+    holdTimer = setTimeout(() => {
+      $('gradeRight').classList.add('easy');
+      $('gradeRight').textContent = 'Lätt';
+    }, EASY_HOLD);
+  }
+
+  function endHold(event) {
+    clearTimeout(holdTimer);
+    const box = $('gradeRight').getBoundingClientRect();
+    const inside = event.clientX >= box.left && event.clientX <= box.right &&
+      event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) resetEasy();
+    // Besvaras här, eftersom ett långt tryck inte alltid ger något klick
+    else if ($('gradeRight').classList.contains('easy')) grade(1, true);
+  }
+
   // Självbedömning
-  function grade(points) {
-    if (!submit(points, DELAY.recall)) return;
+  function grade(points, easy = false) {
+    if (!submit(points, DELAY.recall, easy)) return;
+    clearTimeout(holdTimer);
     $('gradeRight').disabled = $('gradeWrong').disabled = true;
     $(points === 1 ? 'gradeRight' : 'gradeWrong').classList.add('chosen');
     // Utglidningen slutar precis när nästa kort visas
@@ -1987,6 +2045,12 @@
   $('playAgainButton').onclick = playAgain;
   $('revealButton').onclick = reveal;
   $('gradeRight').onclick = () => grade(1);
+  $('gradeRight').onpointerdown = startHold;
+  $('gradeRight').onpointerup = endHold;
+  $('gradeRight').onpointercancel = resetEasy;
+  // Musen dras bort medan knappen hålls nere
+  $('gradeRight').onpointerleave = event => { if (event.buttons) resetEasy(); };
+  $('gradeRight').oncontextmenu = event => event.preventDefault();
   $('gradeWrong').onclick = () => grade(0);
   $('submitButton').onclick = checkTyped;
   $('exportWords').onclick = () => downloadCsv(wordsCsv(), 'ordframsteg');
@@ -2021,7 +2085,7 @@
   // Tangentbord:
   //   Startsidan       1–3 startar ett förhör i respektive läge
   //   Igenkänning      1–3 väljer alternativ
-  //   Återkallning     mellanslag visar svaret, sedan 1 = fel, 2/mellanslag = rätt
+  //   Återkallning     mellanslag visar svaret, sedan 1 = nja, 2/mellanslag = rätt
   //   Resultatsidan    1 = till menyn, 2/mellanslag = spela igen
   // Mellanslaget fungerar oavsett var fokus är. Undantaget är en knapp som man
   // har tabbat sig till: den trycks ner som vanligt.
