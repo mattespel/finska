@@ -378,10 +378,30 @@
        telefonen från att tolka det långa trycket som något annat. */
     #gradeRight { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     .grade.correct.easy {
-      --tone-bg: var(--accent); --tone-line: var(--accent); --tone-text: var(--on-accent);
-      animation: easy-pop 0.3s ease-out;
+      --tone-line: var(--accent); --tone-text: var(--on-accent);
+      --shine: color-mix(in srgb, var(--accent), white 35%);
+      position: relative;
+      background: linear-gradient(110deg, var(--accent) 40%, var(--shine) 50%, var(--accent) 60%) 100% 0 / 250% 100%;
+      box-shadow: 0 0 0 3px var(--accent-soft), 0 4px 18px color-mix(in srgb, var(--accent), transparent 45%);
+      animation: easy-pop 0.4s ease-out, easy-shine 1.2s linear infinite;
     }
-    @keyframes easy-pop { 50% { transform: scale(1.1); } }
+    /* Gnistor som slår ut ur knappens hörn */
+    .grade.easy::before, .grade.easy::after {
+      content: '✦';
+      position: absolute;
+      color: var(--accent);
+      line-height: 1;
+      pointer-events: none;
+      animation: sparkle 0.5s ease-out backwards;
+    }
+    .grade.easy::before { top: -12px; left: -4px; font-size: 1.3rem; }
+    .grade.easy::after { right: -4px; bottom: -10px; font-size: 1rem; animation-delay: 0.08s; }
+    @keyframes easy-pop { 40% { transform: scale(1.12) rotate(-1.5deg); } 70% { transform: scale(0.98) rotate(1deg); } }
+    @keyframes easy-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+    @keyframes sparkle {
+      from { opacity: 0; transform: scale(0) rotate(-90deg); }
+      60% { opacity: 1; transform: scale(1.5) rotate(15deg); }
+    }
 
     .answer-input {
       display: block;
@@ -406,8 +426,11 @@
       color: var(--tone-text, var(--text));
     }
 
+    /* "Lätta" svar är blå på resultatsidan */
+    .result-row.easy { --tone-bg: var(--accent-soft); --tone-line: var(--accent); --tone-text: var(--accent); }
+
     /* Färgad status på svarsalternativ, inmatning och resultatrader */
-    :is(.option, .answer-input, .result-row):is(.correct, .almost, .incorrect) {
+    :is(.option, .answer-input, .result-row):is(.correct, .almost, .incorrect, .easy) {
       background: var(--tone-bg);
       border-color: var(--tone-line);
       color: var(--tone-text);
@@ -473,6 +496,7 @@
     /* Kortbyte i Återkallning: det valda svaret studsar till, kortet glider ut
        och nästa glider in. Animationer, så att de syns även på pekskärmar. */
     #quizScreen[data-card="leaving"] .grade.chosen { animation: chosen-pop 0.25s ease-out; }
+    #quizScreen[data-card="leaving"] .grade.chosen.easy { animation: chosen-pop 0.25s ease-out, easy-shine 1.2s linear infinite; }
     #quizScreen[data-card="leaving"] :is(#pill, #word, #recall) {
       animation: card-out 0.2s ease-in var(--leave-delay) forwards;
     }
@@ -481,7 +505,7 @@
     @keyframes card-out { to { opacity: 0; transform: translateX(-16px); } }
     @keyframes card-in { from { opacity: 0; transform: translateX(16px); } }
     @media (prefers-reduced-motion: reduce) {
-      #quizScreen * { animation: none !important; }
+      #quizScreen *, #quizScreen *::before, #quizScreen *::after { animation: none !important; }
     }
 
     /* Inga övergångar på pekskärmar: färre omritningar och ingen hovereffekt som behövs där */
@@ -691,8 +715,8 @@
 
   // Poäng → status, symbol och text
   const STATUS = { 1: 'correct', 0.5: 'almost', 0: 'incorrect' };
-  const MARKS = { correct: '✓', almost: '~', incorrect: '✗' };
-  const LABELS = { correct: 'Rätt', almost: 'Nästan rätt', incorrect: 'Fel' };
+  const MARKS = { easy: '★', correct: '✓', almost: '~', incorrect: '✗' };
+  const LABELS = { easy: 'Lätt', correct: 'Rätt', almost: 'Nästan rätt', incorrect: 'Fel' };
 
   const MS_PER_DAY = 86_400_000;
 
@@ -1675,7 +1699,7 @@
     saveProgress();
 
     playSound(points === 1 ? 'correct' : 'wrong');
-    session.results.push({ prompt, correctAnswer, points });
+    session.results.push({ prompt, correctAnswer, points, easy });
     timer = setTimeout(next, delay);
     return true;
   }
@@ -1881,8 +1905,8 @@
     const { results } = session;
     $('finalScore').textContent = `${scoreOf(results).toLocaleString('sv-SE')}/${results.length}`;
 
-    $('resultList').replaceChildren(...results.map(({ prompt, correctAnswer, points }) => {
-      const status = STATUS[points];
+    $('resultList').replaceChildren(...results.map(({ prompt, correctAnswer, points, easy }) => {
+      const status = easy ? 'easy' : STATUS[points];
       const row = document.createElement('div');
       row.className = `result-row ${status}`;
       row.innerHTML = '<span></span><span></span>';
