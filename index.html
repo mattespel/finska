@@ -467,6 +467,16 @@
     .export-actions { display: flex; gap: 8px; }
     .export-actions button { flex: 1; }
 
+    /* ---------- Framsteg på startsidan ---------- */
+    .stats { margin-top: 28px; padding-top: 20px; border-top: 1px solid var(--line); }
+    .stats h2 { font-size: 1.1rem; }
+    .stats dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 10px 0 14px; font-size: 0.9rem; }
+    .stats dt { color: var(--muted); }
+    .stats dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .stat-bar { display: flex; height: 10px; overflow: hidden; border-radius: 5px; background: var(--sunken); }
+    .stat-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.8rem; color: var(--muted); }
+    .stat-key i { display: inline-block; width: 9px; height: 9px; margin-right: 5px; border-radius: 2px; }
+
     /* ---------- Resultat ---------- */
     .result-actions { display: flex; gap: 8px; }
     .result-actions button { flex: 1; }
@@ -577,6 +587,13 @@
           <button class="secondary" id="exportWords" type="button">Ordframsteg (CSV)</button>
           <button class="secondary" id="exportSessions" type="button">Förhör (CSV)</button>
         </div>
+      </div>
+
+      <div class="stats">
+        <h2>Framsteg</h2>
+        <dl id="statList"></dl>
+        <div class="stat-bar" id="statBar" aria-hidden="true"></div>
+        <ul class="stat-key" id="statKey"></ul>
       </div>
     </section>
 
@@ -1531,7 +1548,39 @@
     return sum + (entry ? recallNow(entry, now) : 0);
   }, 0) / list.length;
 
+  // Alla ordlistor räknas, oavsett vilka som är markerade
+  function updateStats() {
+    const now = Date.now();
+    const seen = cards.filter(card => progress[card.id]);
+    const days = seen.map(card => progress[card.id].stability).sort((a, b) => a - b);
+    const mid = Math.floor(days.length / 2);
+    const mean = days.reduce((sum, d) => sum + d, 0) / days.length;
+    const median = days.length % 2 ? days[mid] : (days[mid - 1] + days[mid]) / 2;
+    const asDays = d => (days.length ? `${d.toLocaleString('sv-SE', { maximumFractionDigits: 1 })} dagar` : '–');
+    const words = list => new Set(list.map(card => card.baseId)).size;
+
+    $('statList').innerHTML = [
+      ['Påbörjade ord och fraser', `${words(seen)} / ${words(cards)}`],
+      ['Övade kort, med böjningar', `${seen.length} / ${cards.length}`],
+      ['Kan just nu', seen.filter(card => isKnown(card, now)).length + ' kort'],
+      ['Medelstabilitet', asDays(mean)],
+      ['Medianstabilitet', asDays(median)]
+    ].map(([name, value]) => `<dt>${name}</dt><dd>${value}</dd>`).join('');
+
+    const stable = SRS.unlockStability;
+    const solid = SRS.synonymMinStability;
+    const groups = [
+      [`Sitter (minst ${solid} dagar)`, days.filter(d => d >= solid).length, 'var(--accent)'],
+      [`På väg (${stable}–${solid} dagar)`, days.filter(d => d >= stable && d < solid).length, 'color-mix(in srgb, var(--accent) 60%, var(--sunken))'],
+      [`Nyss börjat (under ${stable} dagar)`, days.filter(d => d < stable).length, 'color-mix(in srgb, var(--accent) 30%, var(--sunken))'],
+      ['Inte övade', cards.length - seen.length, 'var(--faint)']
+    ];
+    $('statBar').innerHTML = groups.map(([, n, color]) => `<span style="flex:${n};background:${color}"></span>`).join('');
+    $('statKey').innerHTML = groups.map(([name, n, color]) => `<li><i style="background:${color}"></i>${name}: ${n}</li>`).join('');
+  }
+
   function updateMemoryBars() {
+    updateStats();
     const now = Date.now();
     document.querySelectorAll('#categoryList .wordlist').forEach(label => {
       const list = label.querySelector('input').value;
