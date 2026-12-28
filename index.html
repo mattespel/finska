@@ -435,9 +435,10 @@
       color: var(--tone-text, var(--text));
     }
 
-    /* "Lätta" svar är guldiga på resultatsidan. Metallglansen skiljer dem från
-       de blekgula "nästan rätt". */
-    .result-row.easy { --tone-line: var(--gold-line); --tone-text: var(--gold-text); --tone-bg: linear-gradient(110deg, var(--gold), var(--gold-light) 50%, var(--gold)); }
+    /* Resultatsidan är lugnare än förhöret: "Lätt" är en vanlig "Rätt"-rad med
+       guldkant och stjärna, och "Fel" är grå i stället för röd. */
+    .result-row.easy { --tone-line: var(--gold-line); --tone-text: var(--correct-text); --tone-bg: var(--correct-bg); }
+    .result-row.incorrect { --tone-line: var(--faint); --tone-text: var(--text); --tone-bg: var(--sunken); }
 
     /* Färgad status på svarsalternativ, inmatning och resultatrader */
     :is(.option, .answer-input, .result-row):is(.correct, .almost, .incorrect, .easy) {
@@ -698,6 +699,7 @@
     // Urval: vikt = e^(weightSteepness × (1 − recall))
     weightSteepness: 6,       // högre = svaga ord prioriteras hårdare
     newRecall: 0.75,          // ett nytt ord väger som ett ord med denna recall
+    newFormFactor: 0.5,       // nya böjningsformer väger mindre än nya grundformer
     seenTodayFactor: 0.1,     // rätt besvarat idag: dras sällan igen
 
     recallAfterLapse: 0.5,    // tak för recall tills ett felbesvarat ord klarats
@@ -840,7 +842,7 @@
   const PERSONAL = {
     present1sg: {
       prompts: f => [`jag ${f}`], label: f => `jag ${f}`,
-      answer: f => `minä ${f}`, hidden: f => f
+      answer: f => f, hidden: f => `minä ${f}`
     },
     past3sg: {
       prompts: f => [`han ${f}`, `hon ${f}`], label: f => `han/hon ${f}`,
@@ -848,7 +850,7 @@
     },
     perfectParticiple: {
       prompts: f => [`jag har ${f}`], label: f => `jag har ${f}`,
-      answer: f => `minä olen ${f}`, hidden: f => `olen ${f}`
+      answer: f => `olen ${f}`, hidden: f => `minä olen ${f}`
     }
   };
 
@@ -1168,7 +1170,9 @@
   function weightOf(card, now) {
     const entry = progress[card.id];
     // Osedda kort räknas som newRecall
-    if (!entry) return weightFromRecall(SRS.newRecall) * difficultyWeight(card);
+    if (!entry) {
+      return weightFromRecall(SRS.newRecall) * difficultyWeight(card) * (card.form ? SRS.newFormFactor : 1);
+    }
     const weight = weightFromRecall(recallNow(entry, now));
     return !entry.failed && seenToday(entry, now) ? weight * SRS.seenTodayFactor : weight;
   }
@@ -1332,7 +1336,7 @@
   }
 
   // Verbet utan pronomen och hjälpverb, så att bara själva formen jämförs
-  const verbPart = text => text.replace(/^(minä olen|minä|hän|on|kaksi|kolme|neljä|viisi|kuusi|useita|vähän) /, '');
+  const verbPart = text => text.replace(/^(minä olen|minä|olen|hän|on|kaksi|kolme|neljä|viisi|kuusi|useita|vähän) /, '');
 
   // De alternativ som liknar svaret mest. Slumptillägget gör att det inte alltid
   // blir exakt samma två.
