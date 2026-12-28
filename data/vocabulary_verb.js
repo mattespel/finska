@@ -2627,14 +2627,6 @@ export const vocabulary = [
     finnish: { main: 'sopia', synonyms: [] },
     forms: { present1sg: 'sovin', past3sg: 'sopi', perfectParticiple: 'sopinut' },
     multipleChoice: ['sopeutua', 'soittaa', 'sovittaa'] },
-  { id: 'att-se-ut',
-    category: 'Verb', difficulty: 0.45, swedish: {
-      main: 'att se ut',
-      forms: { present1sg: 'ser ut', past3sg: 'såg ut', perfectParticiple: 'sett ut' }
-    },
-    finnish: { main: 'näyttää joltakin', synonyms: [] },
-    forms: { present1sg: 'näytän joltakin', past3sg: 'näytti joltakin', perfectParticiple: 'näyttänyt joltakin' },
-    multipleChoice: ['näyttää jollekin', 'näytellä jotakin', 'näkyä jossakin'] },
   { id: 'att-verka',
     category: 'Verb', difficulty: 0.55, swedish: {
       main: 'att verka',
@@ -3005,7 +2997,7 @@ export const vocabulary = [
     multipleChoice: ['koskettaa', 'koska', 'kosia'] },
   { id: 'att-gripa',
     category: 'Verb', difficulty: 0.45, swedish: {
-      main: 'gripa tag i',
+      main: 'att gripa tag i',
       forms: { present1sg: 'griper tag i', past3sg: 'grep tag i', perfectParticiple: 'gripit tag i' }
     },
     finnish: { main: 'tarttua', synonyms: [] },
