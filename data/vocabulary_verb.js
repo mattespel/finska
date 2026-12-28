@@ -835,13 +835,25 @@ export const vocabulary = [
       main: 'att flytta',
       forms: { present1sg: 'flyttar', past3sg: 'flyttade', perfectParticiple: 'flyttat' }
     },
-    finnish: { main: 'muuttaa', synonyms: ['siirtää'] },
+    finnish: { main: 'muuttaa', synonyms: [] },
     forms: {
-      present1sg: ['muutan', 'siirrän'],
-      past3sg: ['muutti', 'siirsi'],
-      perfectParticiple: ['muuttanut', 'siirtänyt']
+      present1sg: ['muutan'],
+      past3sg: ['muutti'],
+      perfectParticiple: ['muuttanut']
     },
     multipleChoice: ['matkustaa', 'asua', 'siirtyä'] },
+  { id: 'att-overfora',
+    category: 'Verb', difficulty: 0.4, swedish: {
+      main: 'att överföra',
+      forms: { present1sg: 'överför', past3sg: 'överförde', perfectParticiple: 'överfört' }
+    },
+    finnish: { main: 'siirtää' },
+    forms: {
+      present1sg: ['siirrän'],
+      past3sg: ['siirsi'],
+      perfectParticiple: ['siirtänyt']
+    },
+    multipleChoice: ['muuttaa', 'vaihtaa', 'lähettää'] },
   { id: 'att-regna',
     category: 'Verb', difficulty: 0.2, impersonal: true, swedish: {
       main: 'att regna',
