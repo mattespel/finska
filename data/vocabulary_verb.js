@@ -1537,7 +1537,7 @@ export const vocabulary = [
     },
     finnish: { main: 'potkaista', synonyms: [] },
     forms: { present1sg: 'potkaisen', past3sg: 'potkaisi', perfectParticiple: 'potkaissut' },
-    multipleChoice: ['potkia', 'heittää', 'lyödä'] },
+    multipleChoice: ['potea', 'heittää', 'lyödä'] },
   { id: 'att-skara',
     category: 'Verb', difficulty: 0.35, swedish: {
       main: 'att skära',
@@ -1561,7 +1561,7 @@ export const vocabulary = [
     },
     finnish: { main: 'maalata', synonyms: [] },
     forms: { present1sg: 'maalaan', past3sg: 'maalasi', perfectParticiple: 'maalannut' },
-    multipleChoice: ['piirtää', 'maalailla', 'maksaa'] },
+    multipleChoice: ['piirtää', 'maalautua', 'maksaa'] },
   { id: 'att-rita',
     category: 'Verb', difficulty: 0.3, swedish: {
       main: 'att rita',
@@ -2004,7 +2004,7 @@ export const vocabulary = [
     multipleChoice: ['minä täytyy', 'minulla täytyy', 'minulle täytyy'] },
   { id: 'att-kunna',
     category: 'Verb', difficulty: 0.45, swedish: {
-      main: 'att kunna',
+      main: 'att kunna (ha förmågan)',
       forms: { present1sg: 'kan', past3sg: 'kunde', perfectParticiple: 'kunnat' }
     },
     finnish: { main: 'osata', synonyms: [] },
@@ -2028,7 +2028,7 @@ export const vocabulary = [
     multipleChoice: ['antaa lupa', 'saada apua', 'luvata'] },
   { id: 'att-tycka-om',
     category: 'Verb', difficulty: 0.6, swedish: {
-      main: 'tycka om',
+      main: 'att tycka om',
       forms: { present1sg: 'tycker om', past3sg: 'tyckte om', perfectParticiple: 'tyckt om' }
     },
     finnish: { main: 'pitää', synonyms: [] },
@@ -2374,7 +2374,7 @@ export const vocabulary = [
     },
     finnish: { main: 'tarkoittaa', synonyms: [] },
     forms: { present1sg: 'tarkoitan', past3sg: 'tarkoitti', perfectParticiple: 'tarkoittanut' },
-    multipleChoice: ['tarkistaa', 'tarkentaa', 'merkitä'] },
+    multipleChoice: ['tarkistaa', 'tarkentaa', 'tarkastaa'] },
   { id: 'att-uttala',
     category: 'Verb', difficulty: 0.45, swedish: {
       main: 'att uttala',
@@ -2685,7 +2685,7 @@ export const vocabulary = [
     multipleChoice: ['ihailla', 'ihastella', 'ihastua'] },
   { id: 'att-njuta',
     category: 'Verb', difficulty: 0.4, swedish: {
-      main: 'njuta av',
+      main: 'att njuta (av)',
       forms: { present1sg: 'njuter av', past3sg: 'njöt av', perfectParticiple: 'njutit av' }
     },
     finnish: { main: 'nauttia', synonyms: [] },
@@ -2846,7 +2846,7 @@ export const vocabulary = [
     },
     finnish: { main: 'suojella', synonyms: [] },
     forms: { present1sg: 'suojelen', past3sg: 'suojeli', perfectParticiple: 'suojellut' },
-    multipleChoice: ['suojata', 'suodattaa', 'suosia'] },
+    multipleChoice: ['suojautua', 'suodattaa', 'suosia'] },
   { id: 'att-radda',
     category: 'Verb', difficulty: 0.45, swedish: {
       main: 'att rädda',
@@ -3066,5 +3066,66 @@ export const vocabulary = [
     },
     finnish: { main: 'alkaa', synonyms: [] },
     forms: { present1sg: 'alan', past3sg: 'alkoi', perfectParticiple: 'alkanut' },
-    multipleChoice: ['aloittaa', 'alittaa', 'alentaa'] }
+    multipleChoice: ['aloittaa', 'alittaa', 'alentaa'] },
+  // Tillagda grundord
+  { id: 'att-ha',
+    category: 'Verb', difficulty: 0.15, swedish: { main: 'jag har' },
+    finnish: { main: 'minulla on', synonyms: [] },
+    multipleChoice: ['minä olen', 'minulle on', 'minun on'] },
+  { id: 'att-kunna-mojlighet',
+    category: 'Verb', difficulty: 0.2, swedish: {
+      main: 'att kunna (ha möjlighet)',
+      forms: { present1sg: 'kan', past3sg: 'kunde', perfectParticiple: 'kunnat' }
+    },
+    finnish: { main: 'voida', synonyms: [] },
+    forms: { present1sg: 'voin', past3sg: 'voi', perfectParticiple: 'voinut' },
+    multipleChoice: ['viedä', 'voittaa', 'osata'] },
+  { id: 'att-hinna',
+    category: 'Verb', difficulty: 0.35, swedish: {
+      main: 'att hinna',
+      forms: { present1sg: 'hinner', past3sg: 'hann', perfectParticiple: 'hunnit' }
+    },
+    finnish: { main: 'ehtiä', synonyms: [] },
+    forms: { present1sg: 'ehdin', past3sg: 'ehti', perfectParticiple: 'ehtinyt' },
+    multipleChoice: ['etsiä', 'ehdottaa', 'estää'] },
+  { id: 'att-vaga',
+    category: 'Verb', difficulty: 0.35, swedish: {
+      main: 'att våga',
+      forms: { present1sg: 'vågar', past3sg: 'vågade', perfectParticiple: 'vågat' }
+    },
+    finnish: { main: 'uskaltaa', synonyms: [] },
+    forms: { present1sg: 'uskallan', past3sg: 'uskalsi', perfectParticiple: 'uskaltanut' },
+    multipleChoice: ['uskoa', 'uskotella', 'jaksaa'] },
+  { id: 'att-kosta',
+    category: 'Verb', difficulty: 0.2, swedish: {
+      main: 'att kosta',
+      forms: { present1sg: 'kostar', past3sg: 'kostade', perfectParticiple: 'kostat' }
+    },
+    finnish: { main: 'maksaa', synonyms: [] },
+    forms: { present1sg: 'maksan', past3sg: 'maksoi', perfectParticiple: 'maksanut' },
+    multipleChoice: ['mahtua', 'ostaa', 'maistaa'], impersonal: true },
+  { id: 'att-lata',
+    category: 'Verb', difficulty: 0.4, swedish: {
+      main: 'att låta (ge ett visst intryck)',
+      forms: { present1sg: 'låter', past3sg: 'lät', perfectParticiple: 'låtit' }
+    },
+    finnish: { main: 'kuulostaa', synonyms: [] },
+    forms: { present1sg: 'kuulostan', past3sg: 'kuulosti', perfectParticiple: 'kuulostanut' },
+    multipleChoice: ['kuulustella', 'kuulua', 'kuunnella'] },
+  { id: 'att-synas',
+    category: 'Verb', difficulty: 0.35, swedish: {
+      main: 'att synas',
+      forms: { present1sg: 'syns', past3sg: 'syntes', perfectParticiple: 'synts' }
+    },
+    finnish: { main: 'näkyä', synonyms: [] },
+    forms: { present1sg: 'näyn', past3sg: 'näkyi', perfectParticiple: 'näkynyt' },
+    multipleChoice: ['nähdä', 'näyttää', 'näytellä'] },
+  { id: 'att-ga-pa',
+    category: 'Verb', difficulty: 0.4, swedish: {
+      main: 'att gå på (t.ex. gym, kurs)',
+      forms: { present1sg: 'går på', past3sg: 'gick på', perfectParticiple: 'gått på' }
+    },
+    finnish: { main: 'käydä', synonyms: [] },
+    forms: { present1sg: 'käyn', past3sg: 'kävi', perfectParticiple: 'käynyt' },
+    multipleChoice: ['kävellä', 'käyttää', 'käydä läpi'] }
 ];

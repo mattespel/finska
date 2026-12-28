@@ -198,5 +198,26 @@ export const vocabulary = [
   { id: 'pre-med-hjalp-av',
     category: 'Prepositioner', difficulty: 0.5, swedish: { main: 'med hjälp av' },
     finnish: { main: 'avulla' },
-    multipleChoice: ['ansiosta', 'mukaan', 'sijaan'] }
+    multipleChoice: ['ansiosta', 'mukaan', 'sijaan'] },
+  // Tillagda grundord
+  { id: 'pre-runtomkring',
+    category: 'Prepositioner', difficulty: 0.3, swedish: { main: 'runt (omkring något)' },
+    finnish: { main: 'ympärillä' },
+    multipleChoice: ['ympäri', 'välissä', 'vieressä'] },
+  { id: 'pre-fran-hos',
+    category: 'Prepositioner', difficulty: 0.45, swedish: { main: 'från Anni (från hennes håll)' },
+    finnish: { main: 'Annin luota' },
+    multipleChoice: ['Annin luona', 'Annin luo', 'Annin lähellä'] },
+  { id: 'pre-ner-fran',
+    category: 'Prepositioner', difficulty: 0.4, swedish: { main: 'ner från (ovanpå något)' },
+    finnish: { main: 'päältä' },
+    multipleChoice: ['päällä', 'päälle', 'alta'] },
+  { id: 'pre-via',
+    category: 'Prepositioner', difficulty: 0.35, swedish: { main: 'via' },
+    finnish: { main: 'kautta' },
+    multipleChoice: ['kanssa', 'kohti', 'poikki'] },
+  { id: 'pre-tvars-over',
+    category: 'Prepositioner', difficulty: 0.4, swedish: { main: 'tvärs över' },
+    finnish: { main: 'poikki' },
+    multipleChoice: ['pitkin', 'läpi', 'ohi'] }
 ];
